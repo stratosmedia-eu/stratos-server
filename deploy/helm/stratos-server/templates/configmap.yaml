@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) Stratos Contributors. See LICENSE in the project root.
+{{- if .Values.settings }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "stratos-server.fullname" . }}-settings
+  labels:
+    {{- include "stratos-server.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.settings }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}
+{{- end }}

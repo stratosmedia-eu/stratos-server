@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) Stratos Contributors. See LICENSE in the project root.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "stratos-server.fullname" . }}
+  labels:
+    {{- include "stratos-server.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "stratos-server.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/settings: {{ toYaml .Values.settings | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "stratos-server.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "stratos-server.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: stratos-server
+          image: {{ printf "%s:%s" (required "set image.repository to an image published with REL-10" .Values.image.repository) (required "set image.tag to a published image tag" .Values.image.tag) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+              protocol: TCP
+            - name: jellyfin
+              containerPort: {{ .Values.service.jellyfinPort }}
+              protocol: TCP
+          env:
+            - name: STRATOS_DATA_DIR
+              value: /config
+            - name: Stratos__CacheDir
+              value: /cache
+            - name: Stratos__HttpPort
+              value: {{ .Values.service.httpPort | quote }}
+          {{- if or .Values.settings .Values.extraEnvFrom }}
+          envFrom:
+            {{- if .Values.settings }}
+            - configMapRef:
+                name: {{ include "stratos-server.fullname" . }}-settings
+            {{- end }}
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: cache
+              mountPath: /cache
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          {{- if .Values.persistence.config.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ printf "%s-config" (include "stratos-server.fullname" .) | trunc 63 | trimSuffix "-" }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: cache
+          {{- if .Values.persistence.cache.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ printf "%s-cache" (include "stratos-server.fullname" .) | trunc 63 | trimSuffix "-" }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

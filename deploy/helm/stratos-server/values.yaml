@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) Stratos Contributors. See LICENSE in the project root.
+
+replicaCount: 1
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Set both values to an image published by your registry. The Stratos image is published with REL-10.
+image:
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+serviceAccount:
+  create: true
+  name: ""
+
+service:
+  type: ClusterIP
+  httpPort: 8790
+  jellyfinPort: 8096
+
+# Persistent storage is used for the server identity, database, settings, logs and transcode cache.
+persistence:
+  config:
+    enabled: true
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    storageClassName: ""
+  cache:
+    enabled: true
+    accessModes:
+      - ReadWriteOnce
+    size: 20Gi
+    storageClassName: ""
+
+# Non-secret Stratos configuration as environment variables. Keep test switches absent unless explicitly needed.
+# For sensitive values, use extraEnvFrom to reference a Kubernetes Secret instead.
+settings: {}
+extraEnvFrom: []
+
+podAnnotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654
+  runAsGroup: 1654
+  fsGroup: 1654
+  fsGroupChangePolicy: OnRootMismatch
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

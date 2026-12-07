@@ -1,0 +1,73 @@
+<Project>
+  <!--
+    Scoped exceptions for Uno projects (FND-02.2). Everything else in Directory.Build.props still applies to them.
+      IDE0005: the template's global usings are only used on some target platforms
+      CA1010:  every Page inherits IEnumerable through Uno's collection-initializer support
+      CA1016:  Uno single-project heads version through ApplicationDisplayVersion, not AssemblyVersion
+  -->
+  <PropertyGroup Condition="'$(UnoSingleProject)' == 'true'">
+    <NoWarn>$(NoWarn);IDE0005;CA1010;CA1016</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    Client app versions come from the repository version. Android requires a numeric versionCode, so use the
+    monotonic commit count; MinVer supplies the display version from tags and commit height.
+    A shallow clone or a checkout without git has no real count, so the build stops with the fix named, rather than
+    shipping a versionCode that never grows (Play refuses it). -p:StratosVersionCode=<number> sets it by hand.
+  -->
+  <!-- The display version needs MinVer's output: depend on MinVer, and run before the Android manifest reads it (GAPS #116). -->
+  <Target Name="StratosSetUnoApplicationDisplayVersion" BeforeTargets="_GetAndroidPackageName;BeforeBuild" DependsOnTargets="MinVer" Condition="'$(UnoSingleProject)' == 'true'">
+    <!-- Android's versionName takes the full version; the desktop heads' Resizetizer accepts only a three-part version. -->
+    <PropertyGroup>
+      <ApplicationDisplayVersion Condition="'$(TargetFramework)' == 'net10.0-android'">$(MinVerVersion)</ApplicationDisplayVersion>
+      <ApplicationDisplayVersion Condition="'$(TargetFramework)' != 'net10.0-android'">$(MinVerMajor).$(MinVerMinor).$(MinVerPatch)</ApplicationDisplayVersion>
+    </PropertyGroup>
+  </Target>
+
+  <!--
+    GAPS #116: the versionCode is the commit count, which needs no MinVer output. The Android SDK copies ApplicationVersion
+    into the manifest's versionCode in _GetAndroidPackageName, which runs before BeforeBuild, so this target must run first.
+    The build log showed the manifest with versionCode 1 when it ran after MinVer.
+  -->
+  <Target Name="StratosSetUnoApplicationVersion" BeforeTargets="_GetAndroidPackageName;BeforeBuild" Condition="'$(UnoSingleProject)' == 'true'">
+    <Exec Condition="'$(TargetFramework)' == 'net10.0-android' and '$(StratosVersionCode)' == ''" Command="git rev-parse --is-shallow-repository" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="StratosShallowClone" />
+      <Output TaskParameter="ExitCode" PropertyName="StratosShallowExitCode" />
+    </Exec>
+    <Exec Condition="'$(TargetFramework)' == 'net10.0-android' and '$(StratosVersionCode)' == ''" Command="git rev-list --count HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="StratosCommitHeight" />
+      <Output TaskParameter="ExitCode" PropertyName="StratosCommitCountExitCode" />
+    </Exec>
+    <Error Condition="'$(TargetFramework)' == 'net10.0-android' and '$(StratosVersionCode)' == '' and '$(StratosCommitCountExitCode)' != '0'"
+           Text="Android versionCode needs git: git rev-list --count HEAD failed. Install git, or pass -p:StratosVersionCode=&lt;number&gt;." />
+    <Error Condition="'$(TargetFramework)' == 'net10.0-android' and '$(StratosVersionCode)' == '' and '$(StratosShallowExitCode)' == '0' and '$(StratosShallowClone)' == 'true'"
+           Text="Android versionCode needs the full history, but this clone is shallow (a commit count of 1 would stop Play uploads from increasing). Fetch with fetch-depth: 0 or git fetch --unshallow, or pass -p:StratosVersionCode=&lt;number&gt;." />
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+      <ApplicationVersion Condition="'$(StratosVersionCode)' != ''">$(StratosVersionCode)</ApplicationVersion>
+      <ApplicationVersion Condition="'$(StratosVersionCode)' == ''">$([System.String]::Copy('$(StratosCommitHeight)').Trim())</ApplicationVersion>
+    </PropertyGroup>
+  </Target>
+
+  <!--
+    GAPS #116: after the build, the generated Android manifest must carry the versionCode that was set above. A mismatch
+    stops the build, so an install or Play upload never gets versionCode 1 without a warning.
+  -->
+  <Target Name="StratosCheckAndroidManifestVersionCode" AfterTargets="Build" Condition="'$(UnoSingleProject)' == 'true' and '$(TargetFramework)' == 'net10.0-android'">
+    <PropertyGroup>
+      <StratosGeneratedManifest>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)AndroidManifest.xml</StratosGeneratedManifest>
+    </PropertyGroup>
+    <XmlPeek Condition="Exists('$(StratosGeneratedManifest)')" XmlInputPath="$(StratosGeneratedManifest)" Query="/manifest/@*[local-name()='versionCode']">
+      <Output TaskParameter="Result" PropertyName="StratosManifestVersionCode" />
+    </XmlPeek>
+    <Error Condition="Exists('$(StratosGeneratedManifest)') and '$(StratosManifestVersionCode)' != '$(ApplicationVersion)'"
+           Text="Android manifest versionCode '$(StratosManifestVersionCode)' does not match ApplicationVersion '$(ApplicationVersion)'. Pass -p:StratosVersionCode=&lt;number&gt; or fix the version target (GAPS #116)." />
+  </Target>
+
+  <!--
+    App heads (SMP, SSM) and the shared player shell library (SSM-07.1, it holds the heads' pages): the Uno C# Markup
+    generators emit public types without XML docs, so CS1591 cannot be an error there. Hand-written app code still follows code-style.md (review checks it).
+  -->
+  <PropertyGroup Condition="'$(UnoSingleProject)' == 'true' and ('$(OutputType)' != 'Library' or '$(MSBuildProjectName)' == 'Stratos.Client.Shell')">
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+</Project>

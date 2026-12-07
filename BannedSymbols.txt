@@ -1,0 +1,5 @@
+P:System.DateTime.Now;Inject TimeProvider and call GetUtcNow() (CORE-02). Time is always UTC.
+P:System.DateTime.UtcNow;Inject TimeProvider and call GetUtcNow() (CORE-02), so tests can control the clock.
+P:System.DateTime.Today;Inject TimeProvider and call GetUtcNow() (CORE-02). Time is always UTC.
+P:System.DateTimeOffset.Now;Inject TimeProvider and call GetUtcNow() (CORE-02). Time is always UTC.
+P:System.DateTimeOffset.UtcNow;Inject TimeProvider and call GetUtcNow() (CORE-02), so tests can control the clock.

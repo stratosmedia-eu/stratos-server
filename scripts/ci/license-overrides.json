@@ -1,0 +1,49 @@
+{
+  "_comment": "packages: verified licence (evidence required). unreviewed: licence not verifiable from the package; passes with a warning until the owner decides (FND-04 report).",
+  "packages": {
+    "DirectNAot": {
+      "license": "MIT",
+      "evidence": "LICENSE file inside the package read on 2026-10-10"
+    },
+    "DirectNAot.Extensions": {
+      "license": "MIT",
+      "evidence": "LICENSE file inside the package read on 2026-10-10"
+    },
+    "WebView2Aot": {
+      "license": "MIT",
+      "evidence": "LICENSE file inside the package read on 2026-10-10"
+    },
+    "Microsoft.Extensions.DependencyModel": {
+      "license": "MIT",
+      "evidence": "LICENSE.TXT of version 3.0.0 read on 2026-10-10"
+    },
+    "Xamarin.Google.Guava.ListenableFuture": {
+      "license": "Apache-2.0",
+      "evidence": "THIRD-PARTY-NOTICES.txt inside the 9999.0.0 package (Guava, Apache License 2.0), read on 2026-10-19; Guava's empty \"avoid conflict\" artifact, a Microsoft binding brought in by Media3 (CLI-PLAY-02)"
+    }
+  },
+  "unreviewed": {
+    "CommonServiceLocator": "nuspec licenseUrl points to MS-PL; the FSF lists MS-PL as GPL-incompatible. Transitive via Uno tooling; owner/lawyer decision (LEG)",
+    "Microsoft.Windows.SDK.Win32Docs": "Windows SDK licence (licenseUrl only); build-time metadata, not shipped",
+    "Microsoft.Windows.SDK.Win32Metadata": "Microsoft Windows SDK licence terms (sdk_license.txt); build-time metadata, not shipped",
+    "Microsoft.Windows.WDK.Win32Metadata": "Microsoft Windows SDK licence terms (sdk_license.txt); build-time metadata, not shipped",
+    "Tmds.DBus.Generator": "nuspec has no licence element; build-time generator",
+    "Uno.Sdk.Extras": "licence file is a proprietary EULA (LICENSE.md in the package). Build-time SDK extras; project decision",
+    "Uno.Diagnostics.Eventing": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.Extensions.Markup.Generators": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.Extensions.Markup.WinUI": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.Fonts.Roboto": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.Settings.DevServer": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.UI.App.Mcp": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.UI.HotDesign": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.Wasm.WebSockets": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.WinUI.Markup": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.icu-macos": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.icu-wasm": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "Uno.icu-win": "no licence metadata in the nuspec and no licence file in the package (Uno Platform package; owner to confirm against the upstream repo)",
+    "runtime.native.System.Data.SqlClient.sni": "Microsoft legacy licenseUrl only (corefx LICENSE.TXT / fwlink); Windows-only native runtime package",
+    "runtime.win-arm64.runtime.native.System.Data.SqlClient.sni": "Microsoft legacy licenseUrl only (corefx LICENSE.TXT / fwlink); Windows-only native runtime package",
+    "runtime.win-x64.runtime.native.System.Data.SqlClient.sni": "Microsoft legacy licenseUrl only (corefx LICENSE.TXT / fwlink); Windows-only native runtime package",
+    "runtime.win-x86.runtime.native.System.Data.SqlClient.sni": "Microsoft legacy licenseUrl only (corefx LICENSE.TXT / fwlink); Windows-only native runtime package"
+  }
+}

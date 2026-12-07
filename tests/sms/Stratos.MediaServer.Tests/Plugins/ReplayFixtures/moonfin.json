@@ -1,0 +1,65 @@
+{
+  "client": "Moonfin for Android",
+  "version": "2.6.0",
+  "provenance": "Recorded route inventory: Routes/observed-routes.tsv and JFC.md owner checks, 2026-10-16. Browse prerequisites and parameters reconstructed from JFC-R4; no raw traffic or credentials retained.",
+  "requests": [
+    {
+      "method": "GET",
+      "url": "/UserViews",
+      "openApiPath": "/UserViews",
+      "body": null,
+      "required": [
+        "Items",
+        "TotalRecordCount",
+        "StartIndex"
+      ]
+    },
+    {
+      "method": "GET",
+      "url": "/Items/{item}",
+      "openApiPath": "/Items/{itemId}",
+      "body": null,
+      "required": [
+        "Id",
+        "Name",
+        "MediaSources",
+        "UserData"
+      ]
+    },
+    {
+      "method": "GET",
+      "url": "/MediaSegments/{item}",
+      "openApiPath": "/MediaSegments/{itemId}",
+      "body": null,
+      "required": [
+        "Items",
+        "TotalRecordCount",
+        "StartIndex"
+      ]
+    },
+    {
+      "method": "GET",
+      "url": "/Items/{item}/SpecialFeatures",
+      "openApiPath": "/Items/{itemId}/SpecialFeatures",
+      "body": null,
+      "required": []
+    },
+    {
+      "method": "GET",
+      "url": "/Items/{item}/Ancestors",
+      "openApiPath": "/Items/{itemId}/Ancestors",
+      "body": null,
+      "required": []
+    },
+    {
+      "method": "POST",
+      "url": "/Items/{item}/PlaybackInfo",
+      "openApiPath": "/Items/{itemId}/PlaybackInfo",
+      "body": "{\"EnableDirectPlay\":true}",
+      "required": [
+        "MediaSources",
+        "PlaySessionId"
+      ]
+    }
+  ]
+}

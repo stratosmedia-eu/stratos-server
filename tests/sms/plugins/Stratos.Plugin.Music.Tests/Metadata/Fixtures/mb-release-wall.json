@@ -1,0 +1,9 @@
+{
+  "id": "a1b2c3d4-0000-4000-8000-000000000001",
+  "title": "The Wall",
+  "status": "Official",
+  "date": "1979-11-30",
+  "artist-credit": [{ "name": "Pink Floyd", "joinphrase": "", "artist": { "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "name": "Pink Floyd", "sort-name": "Pink Floyd" } }],
+  "release-group": { "id": "66666666-6666-4666-8666-666666666666", "primary-type": "Album", "title": "The Wall" },
+  "media": [{ "position": 1, "track-count": 13 }, { "position": 2, "track-count": 13 }]
+}

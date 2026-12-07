@@ -1,0 +1,110 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+*.vs/
+*.DotSettings.user
+TestResults/
+BenchmarkDotNet.Artifacts/
+
+# IDE
+.idea/
+.vs/
+*.sln.docstates
+launchSettings.json
+
+# Uno Platform
+*.userprefs
+
+# OS
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+
+# Build
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+artifacts/
+
+# NuGet
+*.nupkg
+*.snupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+*.nuget.props
+*.nuget.targets
+project.lock.json
+
+# Node (for any tooling)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local overrides (AI agents)
+AGENTS.local.md
+
+# Secrets
+*.key
+*.pem
+*.pfx
+appsettings.*.json
+!appsettings.json
+!appsettings.Development.json
+
+# Upstream references (read-only clones, not tracked)
+upstream/*/
+
+# Obsidian (local editor config)
+.obsidian/
+
+# Python (scripts/ci)
+__pycache__/
+*.pyc
+
+# QA-01: synthetic media made by scripts/make-test-media.sh
+test-media/
+
+*[Ww]hats[Aa]pp*
+
+# Spike outputs and scratch copies (spikes/README.md)
+spikes/*/out/
+spikes/scratch/
+# Tizen packaging output in spikes
+spikes/**/*.wgt
+spikes/**/.manifest.tmp
+spikes/**/author-signature.xml
+spikes/**/signature1.xml
+
+# Tizen CLI / Eclipse workspace written by `tizen package` (never commit)
+/workspace/
+
+
+
+
+# Fork apps (FORK-01, D-59): Flutter and npm layouts the .NET rules above would hide (packages/, debug/, logs/, *.pem).
+# Their own build outputs are ignored by the .gitignore inside each app folder (build/, node_modules/, ...).
+!src/apps/**/packages/
+!src/apps/**/packages/*
+!src/apps/**/debug/
+!src/apps/**/logs/
+!src/apps/**/*.pem
+!src/apps/**/jniLibs/x86/
+!src/apps/**/cli-shim/bin/
+!src/apps/**/*.nupkg

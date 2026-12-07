@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Not a test project: a minimal worker (OOP-01) that serves the protocol over a Unix domain socket or a named pipe. The
+    conformance suite runs against it, which proves the suite and gives plugin authors a working example.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Remove="xunit.v3" />
+    <PackageReference Remove="coverlet.MTP" />
+    <PackageReference Remove="AwesomeAssertions" />
+    <PackageReference Remove="Bogus" />
+    <PackageReference Remove="NSubstitute" />
+    <Using Remove="AwesomeAssertions" />
+    <Using Remove="Xunit" />
+    <PackageReference Include="Grpc.AspNetCore.Server" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\shared\Stratos.Plugin.Protocol\Stratos.Plugin.Protocol.csproj" />
+  </ItemGroup>
+
+</Project>

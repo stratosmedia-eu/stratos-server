@@ -1,0 +1,102 @@
+{
+  "id": 910001,
+  "name": "Saltmarsh Station",
+  "original_name": "Saltmarsh Station",
+  "overview": "The staff of a rural railway halt keep a village timetable alive.",
+  "first_air_date": "2022-09-14",
+  "episode_run_time": [],
+  "vote_average": 8.1,
+  "vote_count": 85,
+  "poster_path": "/ssPoster01.jpg",
+  "backdrop_path": "/ssBackdrop01.jpg",
+  "genres": [
+    {
+      "id": 18,
+      "name": "Drama"
+    }
+  ],
+  "content_ratings": {
+    "results": [
+      {
+        "iso_3166_1": "US",
+        "rating": "TV-14",
+        "descriptors": []
+      },
+      {
+        "iso_3166_1": "DE",
+        "rating": "12"
+      },
+      {
+        "iso_3166_1": "GB",
+        "rating": "15"
+      },
+      {
+        "iso_3166_1": "AU",
+        "rating": "M"
+      },
+      {
+        "iso_3166_1": "RU",
+        "rating": "16+"
+      },
+      {
+        "iso_3166_1": "NL",
+        "rating": "AL"
+      },
+      {
+        "iso_3166_1": "CA",
+        "rating": "NR"
+      }
+    ]
+  },
+  "images": {
+    "posters": [
+      {
+        "file_path": "/ssPoster01.jpg",
+        "width": 2000,
+        "height": 3000,
+        "iso_639_1": "en"
+      }
+    ],
+    "backdrops": [
+      {
+        "file_path": "/ssBackdrop01.jpg",
+        "width": 3840,
+        "height": 2160,
+        "iso_639_1": null
+      }
+    ],
+    "logos": []
+  },
+  "external_ids": {
+    "imdb_id": "tt9100001",
+    "tvdb_id": 7100001
+  },
+  "original_language": "en",
+  "popularity": 12.3,
+  "status": "Ended",
+  "last_air_date": "2024-06-30",
+  "networks": [
+    {
+      "name": "Example Network"
+    }
+  ],
+  "production_countries": [
+    {
+      "iso_3166_1": "GB",
+      "name": "United Kingdom"
+    }
+  ],
+  "production_companies": [
+    {
+      "name": "Studio X"
+    }
+  ],
+  "keywords": {
+    "results": [
+      {
+        "id": 9,
+        "name": "detective"
+      }
+    ]
+  }
+}

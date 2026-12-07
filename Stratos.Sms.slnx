@@ -1,0 +1,60 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/shared/">
+    <Project Path="src/shared/Stratos.Plugin.Abstractions/Stratos.Plugin.Abstractions.csproj" />
+    <Project Path="src/shared/Stratos.Plugin.Protocol/Stratos.Plugin.Protocol.csproj" />
+    <Project Path="src/shared/Stratos.Plugin.Worker/Stratos.Plugin.Worker.csproj" />
+    <Project Path="src/shared/Stratos.Relay.Protocol/Stratos.Relay.Protocol.csproj" />
+    <Project Path="src/shared/Stratos.Sdk/Stratos.Sdk.csproj" />
+  </Folder>
+  <Folder Name="/src/sms/">
+    <Project Path="src/sms/Stratos.Core/Stratos.Core.csproj" />
+    <Project Path="src/sms/Stratos.Core.Database/Stratos.Core.Database.csproj" />
+    <Project Path="src/sms/Stratos.Database.Postgres/Stratos.Database.Postgres.csproj" />
+    <Project Path="src/sms/Stratos.Database.Sqlite/Stratos.Database.Sqlite.csproj" />
+    <Project Path="src/sms/Stratos.MediaEngine/Stratos.MediaEngine.csproj" />
+    <Project Path="src/sms/Stratos.MediaServer/Stratos.MediaServer.csproj" />
+    <Project Path="src/sms/Stratos.Storage/Stratos.Storage.csproj" />
+  </Folder>
+  <Folder Name="/src/sms/plugins/">
+    <Project Path="src/sms/plugins/Stratos.Plugin.Audiobooks/Stratos.Plugin.Audiobooks.csproj" />
+    <Project Path="src/sms/plugins/Stratos.Plugin.Ebooks/Stratos.Plugin.Ebooks.csproj" />
+    <Project Path="src/sms/plugins/Stratos.Plugin.Comics/Stratos.Plugin.Comics.csproj" />
+    <Project Path="src/sms/plugins/Stratos.Plugin.JellyfinCompat/Stratos.Plugin.JellyfinCompat.csproj" />
+    <Project Path="src/sms/plugins/Stratos.Plugin.Music/Stratos.Plugin.Music.csproj" />
+    <Project Path="src/sms/plugins/Stratos.Plugin.Podcasts/Stratos.Plugin.Podcasts.csproj" />
+    <Project Path="src/sms/plugins/Stratos.Plugin.Photos/Stratos.Plugin.Photos.csproj" />
+    <Project Path="src/sms/plugins/Stratos.Plugin.Video/Stratos.Plugin.Video.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/shared/">
+    <Project Path="tests/shared/Stratos.Plugin.Abstractions.Tests/Stratos.Plugin.Abstractions.Tests.csproj" />
+    <Project Path="tests/shared/Stratos.Plugin.Protocol.Conformance/Stratos.Plugin.Protocol.Conformance.csproj" />
+    <Project Path="tests/shared/Stratos.Plugin.Protocol.SampleWorker/Stratos.Plugin.Protocol.SampleWorker.csproj" />
+    <Project Path="tests/shared/Stratos.Plugin.Protocol.Tests/Stratos.Plugin.Protocol.Tests.csproj" />
+    <Project Path="tests/shared/Stratos.Plugin.Worker.Tests/Stratos.Plugin.Worker.Tests.csproj" />
+    <Project Path="tests/shared/Stratos.Relay.Protocol.Tests/Stratos.Relay.Protocol.Tests.csproj" />
+    <Project Path="tests/shared/Stratos.Plugin.Worker.Tests/Stratos.Plugin.Worker.TestHost/Stratos.Plugin.Worker.TestHost.csproj" />
+    <Project Path="tests/shared/Stratos.Sdk.Tests/Stratos.Sdk.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/sms/">
+    <Project Path="tests/sms/Stratos.Core.Tests/Stratos.Core.Tests.csproj" />
+    <Project Path="tests/sms/Stratos.Core.Database.Testing/Stratos.Core.Database.Testing.csproj" />
+    <Project Path="tests/sms/Stratos.Core.Database.Tests/Stratos.Core.Database.Tests.csproj" />
+    <Project Path="tests/sms/Stratos.Database.Postgres.Tests/Stratos.Database.Postgres.Tests.csproj" />
+    <Project Path="tests/sms/Stratos.Database.Sqlite.Tests/Stratos.Database.Sqlite.Tests.csproj" />
+    <Project Path="tests/sms/Stratos.MediaEngine.Tests/Stratos.MediaEngine.Tests.csproj" />
+    <Project Path="tests/sms/Stratos.MediaServer.Tests/Stratos.MediaServer.Tests.csproj" />
+    <Project Path="tests/sms/Stratos.Storage.Tests/Stratos.Storage.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/sms/plugins/">
+    <Project Path="tests/sms/plugins/Stratos.Plugin.Audiobooks.Tests/Stratos.Plugin.Audiobooks.Tests.csproj" />
+    <Project Path="tests/sms/plugins/Stratos.Plugin.Ebooks.Tests/Stratos.Plugin.Ebooks.Tests.csproj" />
+    <Project Path="tests/sms/plugins/Stratos.Plugin.Comics.Tests/Stratos.Plugin.Comics.Tests.csproj" />
+    <Project Path="tests/sms/plugins/Stratos.Plugin.JellyfinCompat.Tests/Stratos.Plugin.JellyfinCompat.Tests.csproj" />
+    <Project Path="tests/sms/plugins/Stratos.Plugin.Music.Tests/Stratos.Plugin.Music.Tests.csproj" />
+    <Project Path="tests/sms/plugins/Stratos.Plugin.Podcasts.Tests/Stratos.Plugin.Podcasts.Tests.csproj" />
+    <Project Path="tests/sms/plugins/Stratos.Plugin.Photos.Tests/Stratos.Plugin.Photos.Tests.csproj" />
+    <Project Path="tests/sms/plugins/Stratos.Plugin.Video.Tests/Stratos.Plugin.Video.Tests.csproj" />
+  </Folder>
+</Solution>

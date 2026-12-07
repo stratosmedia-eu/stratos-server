@@ -1,0 +1,198 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) Stratos Contributors. See LICENSE in the project root. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratos probe</title>
+<style>
+body { margin: 0; padding: 40px; background: #101418; color: #f2f2f2; font-family: sans-serif; font-size: 24px; }
+h1 { font-size: 72px; margin: 0 0 12px 0; }
+#server { font-size: 36px; color: #9fd3ff; margin-bottom: 32px; }
+#key { font-size: 120px; font-weight: bold; margin: 16px 0 24px 0; min-height: 140px; }
+#facts { font-size: 16px; white-space: pre-wrap; word-wrap: break-word; color: #b0bec5; }
+</style>
+</head>
+<body>
+<h1>Connected to Stratos</h1>
+<div id="server">Server: asking...</div>
+<div>Last key pressed:</div>
+<div id="key">none yet</div>
+<div>Try Back, OK, the arrows, play, pause and the colour keys.</div>
+<pre id="facts">Collecting what this TV can do...</pre>
+<script>
+(function () {
+  var reportUrl = '/web/probe-report';
+  var keyLimit = 50;
+  var keys = [];
+  var loadedAt = new Date().getTime();
+  var keyNames = {
+    8: 'Back', 13: 'OK', 19: 'Pause', 37: 'Left', 38: 'Up', 39: 'Right', 40: 'Down',
+    403: 'Red', 404: 'Green', 405: 'Yellow', 406: 'Blue', 412: 'Rewind', 413: 'Stop',
+    415: 'Play', 417: 'Forward', 461: 'Back', 10009: 'Back'
+  };
+  var videoCodecs = [
+    ['H.264', 'avc1.42E01E'],
+    ['HEVC', 'hvc1.1.6.L93.B0'],
+    ['VP9', 'vp9'],
+    ['AV1', 'av01.0.05M.08']
+  ];
+  var videoContainers = [
+    ['MP4', 'video/mp4'],
+    ['WebM', 'video/webm'],
+    ['MPEG-TS', 'video/mp2t']
+  ];
+  var audioCodecs = [
+    ['AAC', 'mp4a.40.2'],
+    ['AC-3', 'ac-3'],
+    ['E-AC-3', 'ec-3'],
+    ['DTS', 'dtsc'],
+    ['Opus', 'opus'],
+    ['FLAC', 'flac']
+  ];
+  var audioContainers = [
+    ['MP4', 'audio/mp4'],
+    ['WebM', 'audio/webm']
+  ];
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function getJson(url, done) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.onreadystatechange = function () {
+      var data = null;
+      if (xhr.readyState !== 4) {
+        return;
+      }
+      if (xhr.status === 200) {
+        try {
+          data = JSON.parse(xhr.responseText);
+        } catch (error) {
+          data = null;
+        }
+      }
+      done(xhr.status, data);
+    };
+    xhr.send(null);
+  }
+
+  function send(body) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', reportUrl, true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.send(JSON.stringify(body));
+  }
+
+  function canPlay(mime) {
+    var video = document.createElement('video');
+    var answer = video && video.canPlayType ? video.canPlayType(mime) : '';
+    return answer || 'no';
+  }
+
+  function mseSupport(mime) {
+    try {
+      if (typeof MediaSource === 'undefined' || !MediaSource.isTypeSupported) {
+        return 'n/a';
+      }
+      return MediaSource.isTypeSupported(mime) ? 'yes' : 'no';
+    } catch (error) {
+      return 'error';
+    }
+  }
+
+  function describeType(mime) {
+    return canPlay(mime) + ' / MSE ' + mseSupport(mime);
+  }
+
+  function playbackFacts() {
+    var result = {};
+    var i;
+    var j;
+    for (i = 0; i < videoCodecs.length; i++) {
+      for (j = 0; j < videoContainers.length; j++) {
+        result[videoCodecs[i][0] + ' ' + videoContainers[j][0]] =
+          describeType(videoContainers[j][1] + '; codecs="' + videoCodecs[i][1] + '"');
+      }
+    }
+    for (i = 0; i < audioCodecs.length; i++) {
+      for (j = 0; j < audioContainers.length; j++) {
+        result[audioCodecs[i][0] + ' ' + audioContainers[j][0]] =
+          describeType(audioContainers[j][1] + '; codecs="' + audioCodecs[i][1] + '"');
+      }
+    }
+    result.HLS = canPlay('application/vnd.apple.mpegurl');
+    return result;
+  }
+
+  function webOsFacts() {
+    var facts = {
+      webOS: typeof window.webOS !== 'undefined',
+      PalmSystem: typeof window.PalmSystem !== 'undefined',
+      NativeShell: typeof window.NativeShell !== 'undefined'
+    };
+    try {
+      if (window.webOS && window.webOS.platform) {
+        facts.platform = window.webOS.platform;
+      }
+      if (window.PalmSystem && window.PalmSystem.deviceInfo) {
+        facts.deviceInfo = window.PalmSystem.deviceInfo;
+      }
+    } catch (error) {
+      facts.error = String(error);
+    }
+    return facts;
+  }
+
+  function collectFacts() {
+    return {
+      userAgent: navigator.userAgent,
+      screen: {
+        width: screen.width,
+        height: screen.height,
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        devicePixelRatio: window.devicePixelRatio
+      },
+      webOs: webOsFacts(),
+      playback: playbackFacts()
+    };
+  }
+
+  function keyName(code) {
+    return keyNames[code] ? ' (' + keyNames[code] + ')' : '';
+  }
+
+  function onKey(event) {
+    var code = event.keyCode || event.which || 0;
+    var at = new Date().getTime() - loadedAt;
+    if (keys.length < keyLimit) {
+      keys.push({ code: code, key: event.key || '', at: at });
+    }
+    byId('key').textContent = 'Code ' + code + keyName(code);
+  }
+
+  var facts = collectFacts();
+  byId('facts').textContent = JSON.stringify(facts, null, 2);
+  send({ report: 'load', facts: facts });
+
+  getJson('/System/Info/Public', function (status, info) {
+    if (info && info.ServerName) {
+      byId('server').textContent = 'Server: ' + info.ServerName;
+    } else {
+      byId('server').textContent = 'Server: no answer (status ' + status + ')';
+    }
+  });
+
+  document.addEventListener('keydown', onKey, false);
+
+  setTimeout(function () {
+    send({ report: 'keys', keys: keys });
+  }, 60000);
+})();
+</script>
+</body>
+</html>

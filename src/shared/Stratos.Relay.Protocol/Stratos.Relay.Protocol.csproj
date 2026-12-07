@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The relay protocol (MIT, SMRS-01): the messages a server, a client and a relay exchange on the signaling
+    connection (D-32). Original code only, never anything adapted from upstream, and no reference
+    to any GPL or AGPL project, so a third-party relay or client can use it freely.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- A relay and the clients may be trimmed or AOT-compiled (D-43): no reflection here, JSON is source-generated. -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ed25519 for the registration handshake (security.md: NSec on the server and the relay). MIT; libsodium is ISC. -->
+    <PackageReference Include="NSec.Cryptography" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Stratos.Relay.Protocol.Tests" />
+  </ItemGroup>
+
+</Project>

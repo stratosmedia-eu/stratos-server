@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Clients may be trimmed or AOT-compiled (iOS requires it), so the SDK must stay free of trim and AOT warnings. -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <!-- About 3,300 common English words (12dicts 2of5core, public domain; AUTH-D1) for the passphrase suggestion. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Passwords\passphrase-words.txt" LogicalName="Stratos.Sdk.Passwords.passphrase-words.txt" />
+  </ItemGroup>
+
+</Project>

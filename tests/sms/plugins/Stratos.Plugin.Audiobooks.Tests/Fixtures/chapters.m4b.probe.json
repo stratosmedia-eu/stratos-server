@@ -1,0 +1,21 @@
+{
+    "chapters": [
+        {
+            "start_time": "0.000000",
+            "end_time": "1.000000",
+            "tags": {
+                "title": "Opening"
+            }
+        },
+        {
+            "start_time": "1.000000",
+            "end_time": "2.000000",
+            "tags": {
+                "title": "Closing"
+            }
+        }
+    ],
+    "format": {
+        "duration": "2.000000"
+    }
+}

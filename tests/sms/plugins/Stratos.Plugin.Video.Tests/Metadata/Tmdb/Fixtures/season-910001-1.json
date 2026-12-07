@@ -1,0 +1,12 @@
+{
+  "_id": "6000000000000000000a0001",
+  "id": 920001,
+  "name": "Season 1",
+  "overview": "The first winter on the line.",
+  "air_date": "2022-09-14",
+  "season_number": 1,
+  "poster_path": "/ssSeason01.jpg",
+  "vote_average": 8.0,
+  "images": { "posters": [ { "file_path": "/ssSeason01.jpg", "width": 1000, "height": 1500, "iso_639_1": "en" } ] },
+  "external_ids": { "tvdb_id": 7200001 }
+}

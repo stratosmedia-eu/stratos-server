@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) Stratos Contributors. See LICENSE in the project root.
+{{- range $name, $storage := .Values.persistence }}
+{{- if $storage.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ printf "%s-%s" (include "stratos-server.fullname" $) $name | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "stratos-server.labels" $ | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml $storage.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ $storage.size }}
+  {{- with $storage.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/shared/Stratos.Plugin.Worker/Stratos.Plugin.Worker.csproj" />
+    <PackageReference Remove="AwesomeAssertions" />
+    <PackageReference Remove="Bogus" />
+    <PackageReference Remove="coverlet.MTP" />
+    <PackageReference Remove="NSubstitute" />
+    <PackageReference Remove="xunit.v3" />
+    <Using Remove="AwesomeAssertions" />
+    <Using Remove="Xunit" />
+  </ItemGroup>
+</Project>

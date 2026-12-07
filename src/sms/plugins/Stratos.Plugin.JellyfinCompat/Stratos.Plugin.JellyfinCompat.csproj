@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- This plugin is an HTTP surface: it maps its own routes (BuiltInPlugins.MapEndpoints in the host). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Stratos.Core\Stratos.Core.csproj" />
+    <ProjectReference Include="..\..\..\shared\Stratos.Plugin.Abstractions\Stratos.Plugin.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\shared\Stratos.Sdk\Stratos.Sdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The webOS probe page (TVW-S0), served on the compat port only when WebOsProbe is on. -->
+    <EmbeddedResource Include="WebOsProbe\probe.html" LogicalName="probe.html" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Stratos.Plugin.JellyfinCompat.Tests" />
+  </ItemGroup>
+
+</Project>

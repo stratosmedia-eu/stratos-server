@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) Stratos Contributors. See LICENSE in the project root.
+//
+// The metadata capabilities of protocol version 1 (OOP-01). They mirror the extension points of
+// Stratos.Plugin.Abstractions: IMetadataProvider ("stratos.metadata.provider", version 1) and IVideoMetadataEnricher
+// ("stratos.video.enricher", version 1). Durations are milliseconds; identifiers of items are strings.
+
+syntax = "proto3";
+
+package stratos.plugin.v1;
+
+option csharp_namespace = "Stratos.Plugin.Protocol.V1";
+
+// Capability "stratos.metadata.provider", version 1: sources of descriptions, artwork and ratings.
+service MetadataProvider {
+  // Lists the providers the worker offers. The host calls it once after the handshake and keeps the answer.
+  rpc ListProviders(ListProvidersRequest) returns (ListProvidersResponse);
+
+  // Looks one item up at one provider.
+  rpc GetMetadata(GetMetadataRequest) returns (GetMetadataResponse);
+}
+
+// Capability "stratos.video.enricher", version 1: adds to what the providers found for a video item.
+service VideoMetadataEnricher {
+  rpc Enrich(EnrichRequest) returns (EnrichResponse);
+}
+
+enum MediaType {
+  MEDIA_TYPE_UNSPECIFIED = 0;
+  MEDIA_TYPE_VIDEO = 1;
+  MEDIA_TYPE_MUSIC = 2;
+  MEDIA_TYPE_AUDIOBOOK = 3;
+  MEDIA_TYPE_PODCAST = 4;
+  MEDIA_TYPE_EBOOK = 5;
+  MEDIA_TYPE_COMIC = 6;
+  MEDIA_TYPE_PHOTO = 7;
+}
+
+enum ImageType {
+  IMAGE_TYPE_UNSPECIFIED = 0;
+  IMAGE_TYPE_PRIMARY = 1;
+  IMAGE_TYPE_BACKDROP = 2;
+  IMAGE_TYPE_LOGO = 3;
+  IMAGE_TYPE_THUMB = 4;
+}
+
+enum MetadataStatus {
+  METADATA_STATUS_UNSPECIFIED = 0;
+  // The provider knows the item; metadata is set.
+  METADATA_STATUS_FOUND = 1;
+  // The provider was asked and does not know the item.
+  METADATA_STATUS_NOT_FOUND = 2;
+  // The provider could not be asked (no key, rate limit, service down); reason says why.
+  METADATA_STATUS_UNAVAILABLE = 3;
+}
+
+message ProviderInfo {
+  // Lowercase key of the source, for example "tmdb"; unique among the worker's providers.
+  string name = 1;
+  MediaType media_type = 2;
+  // The item kinds the provider describes ("movie", "series", "episode", ...).
+  repeated string supported_kinds = 3;
+  // Lower numbers are asked first. Absent means the default, 100.
+  optional int32 priority = 4;
+}
+
+message ListProvidersRequest {
+}
+
+message ListProvidersResponse {
+  repeated ProviderInfo providers = 1;
+}
+
+// A calendar date without a time zone.
+message Date {
+  int32 year = 1;
+  int32 month = 2;
+  int32 day = 3;
+}
+
+message ItemIdentity {
+  string kind = 1;
+  string title = 2;
+  optional int32 year = 3;
+  optional int32 index_number = 4;
+  optional int32 index_number_end = 5;
+  // Provider key ("tmdb", "imdb") to the identifier at that provider.
+  map<string, string> external_ids = 6;
+  // The series of an episode, the album of a track; absent for an item without one.
+  ItemIdentity parent = 7;
+}
+
+message MetadataRequest {
+  ItemIdentity item = 1;
+  // BCP 47 language tag; "en" when empty.
+  string language = 2;
+  // The root and the path inside it, for a provider that reads files next to the media (worker role only).
+  optional string root_id = 3;
+  optional string path = 4;
+}
+
+message ContentRating {
+  // ISO 3166-1 alpha-2.
+  string country = 1;
+  string certification = 2;
+  optional int32 minimum_age = 3;
+}
+
+message Image {
+  ImageType type = 1;
+  // A URL for a remote image, or a path inside the root for a local one.
+  string location = 2;
+  bool is_remote = 3;
+  optional string language = 4;
+  optional int32 width = 5;
+  optional int32 height = 6;
+}
+
+message ItemMetadata {
+  optional string title = 1;
+  optional string original_title = 2;
+  optional string sort_title = 3;
+  optional string overview = 4;
+  optional int32 year = 5;
+  Date premiere_date = 6;
+  optional int64 runtime_ms = 7;
+  optional double community_rating = 8;
+  repeated string genres = 9;
+  repeated ContentRating content_ratings = 10;
+  repeated Image images = 11;
+  map<string, string> external_ids = 12;
+}
+
+message GetMetadataRequest {
+  // Which of the worker's providers (ProviderInfo.name).
+  string provider = 1;
+  MetadataRequest request = 2;
+}
+
+message GetMetadataResponse {
+  MetadataStatus status = 1;
+  // Set exactly when status is FOUND.
+  ItemMetadata metadata = 2;
+  // Set exactly when status is UNAVAILABLE.
+  string reason = 3;
+}
+
+message EnrichRequest {
+  MetadataRequest request = 1;
+  ItemMetadata metadata = 2;
+}
+
+message EnrichResponse {
+  ItemMetadata metadata = 1;
+}

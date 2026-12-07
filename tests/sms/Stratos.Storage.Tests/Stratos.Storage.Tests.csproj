@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <!-- The Samba server the SMB provider's contract tests run against (testing.md). -->
+    <PackageReference Include="Testcontainers" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\sms\Stratos.Storage\Stratos.Storage.csproj" />
+  </ItemGroup>
+
+</Project>

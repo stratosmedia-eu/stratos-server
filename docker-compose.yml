@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) Stratos Contributors. See LICENSE in the project root.
+#
+# Stratos Media Server with PostgreSQL (REL-01). Copy this file, then:
+#   1. put the database password in a file named .env next to it:   STRATOS_DB_PASSWORD=<a long random password>
+#   2. change the media path below
+#   3. docker compose up -d
+# Then open http://<this machine>:8790/admin for the first-run wizard. The code it asks for is in the log:
+#   docker compose logs stratos
+#
+# Prefer no database server? Delete the "postgres" service, the "depends_on" block and the two Database__ lines:
+# the server then keeps its SQLite database in /config.
+
+services:
+  stratos:
+    build: .                       # from a checkout; replace by "image: <registry>/stratos:<version>" for a published image
+    image: stratos-sms:local
+    restart: unless-stopped
+    # The server names itself after the host name. In Docker that is a container ID, which is not used: set a host name
+    # here (or Stratos__ServerName below), so clients can tell your servers apart.
+    hostname: stratos-home
+    # The container runs as the image's user app (1654:1654). Folders you bind-mount for /config and /cache must be writable by that user
+    # (or set "user: <uid>:<gid>" here).
+    ports:
+      - "8790:8790"                # Stratos API, /admin
+      - "8096:8096"                # Jellyfin-compatible API (for Jellyfin apps)
+    # LAN auto-discovery (mDNS for Stratos apps, UDP 7359 for Jellyfin apps) is broadcast traffic that a published port
+    # does not carry. For it, use host networking (remove "ports" and "networks", and set the database host below to
+    # 127.0.0.1 with a published port on the postgres service), or a macvlan network. Without it, apps are given the
+    # server address by hand (http://<this machine>:8790).
+    # network_mode: host
+    environment:
+      Database__Provider: postgres
+      Database__ConnectionString: "Host=postgres;Database=stratos;Username=stratos;Password=${STRATOS_DB_PASSWORD:?put STRATOS_DB_PASSWORD in .env}"
+      # Stratos__ServerName: "Home"
+      # Plugins__jellyfin_compat__Enabled: "false"
+    volumes:
+      - stratos-config:/config     # identity key, settings, logs. Back this up.
+      - stratos-cache:/cache       # transcodes and resized images. Can be deleted.
+      - /path/to/media:/media:ro   # your libraries; add one line per folder. The wizard adds them as /media/...
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Hardware transcoding (Phase 2; the server does not use it yet). Intel/AMD GPUs on Linux:
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "105"                    # the "render" group id on the host: getent group render
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stratos
+      POSTGRES_USER: stratos
+      POSTGRES_PASSWORD: ${STRATOS_DB_PASSWORD:?put STRATOS_DB_PASSWORD in .env}
+    volumes:
+      - stratos-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stratos -d stratos"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  stratos-config:
+  stratos-cache:
+  stratos-db:

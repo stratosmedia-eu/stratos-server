@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\shared\Stratos.Plugin.Worker\Stratos.Plugin.Worker.csproj" />
+    <ProjectReference Include="..\..\..\src\shared\Stratos.Plugin.Protocol\Stratos.Plugin.Protocol.csproj" />
+    <ProjectReference Include="..\Stratos.Plugin.Protocol.Conformance\Stratos.Plugin.Protocol.Conformance.csproj" />
+    <!-- Built next to the tests so the conformance suite can start it as a separate process. -->
+    <ProjectReference Include="..\Stratos.Plugin.Protocol.SampleWorker\Stratos.Plugin.Protocol.SampleWorker.csproj" />
+  </ItemGroup>
+
+  <!-- The .proto files, to check them as text. -->
+  <ItemGroup>
+    <None Include="..\..\..\src\shared\Stratos.Plugin.Protocol\protos\**\*.proto" LinkBase="protos" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

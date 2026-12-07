@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test support, not a test project: the provider contract suites (D-15) as abstract classes. Each database
+    provider's test project derives from them, so every database test runs on every provider.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <!-- A library references the xUnit parts it uses; the runner and coverage belong to the test projects. -->
+  <ItemGroup>
+    <PackageReference Remove="xunit.v3" />
+    <PackageReference Remove="coverlet.MTP" />
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+  </ItemGroup>
+
+  <!-- Provider-neutral scripts the runner suite applies as plugin migrations. -->
+  <ItemGroup>
+    <EmbeddedResource Include="TestMigrations\**\*.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\sms\Stratos.Core.Database\Stratos.Core.Database.csproj" />
+    <!-- Built-in plugins with tables of their own: their contract suites run on every provider too. -->
+    <ProjectReference Include="..\..\..\src\sms\plugins\Stratos.Plugin.Audiobooks\Stratos.Plugin.Audiobooks.csproj" />
+    <ProjectReference Include="..\..\..\src\sms\plugins\Stratos.Plugin.Ebooks\Stratos.Plugin.Ebooks.csproj" />
+    <ProjectReference Include="..\..\..\src\sms\plugins\Stratos.Plugin.Comics\Stratos.Plugin.Comics.csproj" />
+    <ProjectReference Include="..\..\..\src\sms\plugins\Stratos.Plugin.Music\Stratos.Plugin.Music.csproj" />
+    <ProjectReference Include="..\..\..\src\sms\plugins\Stratos.Plugin.Podcasts\Stratos.Plugin.Podcasts.csproj" />
+    <ProjectReference Include="..\..\..\src\sms\plugins\Stratos.Plugin.Photos\Stratos.Plugin.Photos.csproj" />
+  </ItemGroup>
+
+</Project>

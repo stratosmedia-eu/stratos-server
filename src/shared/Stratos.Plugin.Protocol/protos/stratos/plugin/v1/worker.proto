@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) Stratos Contributors. See LICENSE in the project root.
+//
+// The Stratos out-of-process plugin protocol, version 1 (OOP-01, DECISIONS.md D-03). Language-neutral: proto3 scalar
+// types only, no well-known types, nothing .NET-specific. docs/plugins/protocol.md describes the whole exchange.
+//
+// Every worker serves PluginWorker. The host calls; the worker answers. Every call carries the one-time token of this
+// launch in the `authorization` metadata ("Bearer <token>"); a call without it, or with another, fails UNAUTHENTICATED.
+
+syntax = "proto3";
+
+package stratos.plugin.v1;
+
+option csharp_namespace = "Stratos.Plugin.Protocol.V1";
+
+// The service every worker serves on the endpoint the host gave it.
+service PluginWorker {
+  // The first call. The host offers its protocol versions and capabilities; the worker chooses one version and answers
+  // who it is and which of the offered capabilities it implements. Exactly once per launch: a second call fails
+  // FAILED_PRECONDITION, and so does every other call before it.
+  rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+
+  // A health check. The worker answers at once with the same sequence number, whatever else it is doing.
+  rpc Ping(PingRequest) returns (PingResponse);
+
+  // Asks the worker to finish what it is doing and exit within grace_ms. The worker answers first, then exits.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+// A named, versioned part of the protocol beyond PluginWorker, for example "stratos.metadata.provider" version 1. A
+// capability names a service; its version moves when the service changes in a way old peers cannot read (D-18).
+message Capability {
+  // Lowercase, dot-separated: [a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*
+  string name = 1;
+  uint32 version = 2;
+}
+
+message HandshakeRequest {
+  // The protocol major versions the host speaks, newest first. This file is version 1.
+  repeated uint32 protocol_versions = 1;
+  // The host's version, Semantic Versioning 2.0.0, so a worker can refuse a host older than its minimum.
+  string host_version = 2;
+  // What the host can use. Several versions of one capability may be offered.
+  repeated Capability offered = 3;
+}
+
+message HandshakeResponse {
+  // One of the offered protocol versions. A worker that speaks none of them fails the call FAILED_PRECONDITION.
+  uint32 protocol_version = 1;
+  // The plugin's identifier and version, exactly as in its manifest.
+  string plugin_id = 2;
+  string plugin_version = 3;
+  // The offered capabilities the worker implements, at most one version of each name. The host calls only these;
+  // a call to a service that was not agreed fails FAILED_PRECONDITION.
+  repeated Capability capabilities = 4;
+}
+
+message PingRequest {
+  uint64 sequence = 1;
+}
+
+message PingResponse {
+  uint64 sequence = 1;
+}
+
+message ShutdownRequest {
+  // How long the worker may take, in milliseconds. After that the host ends the process.
+  uint32 grace_ms = 1;
+}
+
+message ShutdownResponse {
+}

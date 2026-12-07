@@ -1,0 +1,14 @@
+{
+  "id": 930002,
+  "name": "The Tide Table",
+  "overview": "A flooded cutting forces the station to improvise a timetable.",
+  "air_date": "2022-09-21",
+  "episode_number": 2,
+  "season_number": 1,
+  "runtime": 47,
+  "still_path": "/ssStill0102.jpg",
+  "vote_average": 7.9,
+  "vote_count": 12,
+  "images": { "stills": [ { "file_path": "/ssStill0102.jpg", "width": 1920, "height": 1080, "iso_639_1": null }, { "file_path": "/ssStill0102b.jpg", "width": 1920, "height": 1080, "iso_639_1": null } ] },
+  "external_ids": { "imdb_id": "tt9100002", "tvdb_id": 7300002 }
+}

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The host under test is an ASP.NET Core app, so the tests need the shared framework too. -->
+  <ItemGroup>
+    <!-- The music plugin's silent audio fixtures (no tags); the music scan test writes tags into copies. -->
+    <None Include="..\plugins\Stratos.Plugin.Music.Tests\Fixtures\silence.*" Link="MusicFixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <PackageReference Include="ZXing.Net" />
+  </ItemGroup>
+
+  <!-- The migrations of the fake plugins in Plugins/, in the folder layout of the plugin contract. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Plugins\ReplayFixtures\*" />
+    <EmbeddedResource Include="Intro\Fixtures\*.json" />
+    <EmbeddedResource Include="migrations\**\*.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\sms\Stratos.MediaServer\Stratos.MediaServer.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,93 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="BlurHashSharp" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
+    <PackageReference Include="NSec.Cryptography" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Stratos.Core\Stratos.Core.csproj" />
+    <ProjectReference Include="..\Stratos.Core.Database\Stratos.Core.Database.csproj" />
+    <ProjectReference Include="..\Stratos.Database.Postgres\Stratos.Database.Postgres.csproj" />
+    <ProjectReference Include="..\Stratos.Database.Sqlite\Stratos.Database.Sqlite.csproj" />
+    <ProjectReference Include="..\Stratos.MediaEngine\Stratos.MediaEngine.csproj" />
+    <ProjectReference Include="..\Stratos.Storage\Stratos.Storage.csproj" />
+    <ProjectReference Include="..\plugins\Stratos.Plugin.Audiobooks\Stratos.Plugin.Audiobooks.csproj" />
+    <ProjectReference Include="..\plugins\Stratos.Plugin.Ebooks\Stratos.Plugin.Ebooks.csproj" />
+    <ProjectReference Include="..\plugins\Stratos.Plugin.Comics\Stratos.Plugin.Comics.csproj" />
+    <ProjectReference Include="..\plugins\Stratos.Plugin.Music\Stratos.Plugin.Music.csproj" />
+    <ProjectReference Include="..\plugins\Stratos.Plugin.Podcasts\Stratos.Plugin.Podcasts.csproj" />
+    <ProjectReference Include="..\plugins\Stratos.Plugin.Photos\Stratos.Plugin.Photos.csproj" />
+    <ProjectReference Include="..\plugins\Stratos.Plugin.Video\Stratos.Plugin.Video.csproj" />
+    <ProjectReference Include="..\plugins\Stratos.Plugin.JellyfinCompat\Stratos.Plugin.JellyfinCompat.csproj" />
+    <ProjectReference Include="..\..\shared\Stratos.Sdk\Stratos.Sdk.csproj" />
+    <ProjectReference Include="..\..\shared\Stratos.Plugin.Abstractions\Stratos.Plugin.Abstractions.csproj" />
+    <ProjectReference Include="..\..\shared\Stratos.Relay.Protocol\Stratos.Relay.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Stratos.MediaServer.Tests" />
+    <!-- GAPS #56: the cross-product tests start the host in-process. -->
+    <InternalsVisibleTo Include="Stratos.Cross.Tests" />
+  </ItemGroup>
+
+  <!--
+    HOST-08: the source offer. The repository address and whether the working tree had local changes are baked in as assembly
+    metadata (the commit is already in the informational version). Override with -p:StratosSourceRepository=... or
+    -p:StratosSourceDirty=true|false for a build without git. Without git and without the property, "dirty" stays unknown.
+  -->
+  <PropertyGroup>
+    <StratosSourceRepository Condition="'$(StratosSourceRepository)' == ''">https://github.com/stratosmedia-eu/Stratos</StratosSourceRepository>
+  </PropertyGroup>
+  <Target Name="StratosSourceInfo" BeforeTargets="GenerateAssemblyInfo;GetAssemblyAttributes">
+    <Exec Condition="'$(StratosSourceDirty)' == ''" Command="git status --porcelain" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" ItemName="_StratosGitStatus" />
+      <Output TaskParameter="ExitCode" PropertyName="_StratosGitExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(StratosSourceDirty)' == '' And '$(_StratosGitExit)' == '0'">
+      <StratosSourceDirty Condition="'@(_StratosGitStatus)' != ''">true</StratosSourceDirty>
+      <StratosSourceDirty Condition="'@(_StratosGitStatus)' == ''">false</StratosSourceDirty>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>StratosSourceRepository</_Parameter1>
+        <_Parameter2>$(StratosSourceRepository)</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(StratosSourceDirty)' != ''">
+        <_Parameter1>StratosSourceDirty</_Parameter1>
+        <_Parameter2>$(StratosSourceDirty)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
+  <!-- I18N-04: the string catalogue travels inside the server, so the LAN keeps working offline (no translation service). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\shared\i18n\*.json" Exclude="..\..\shared\i18n\*.meta.json" LogicalName="i18n/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- BRD-11: brand v3 library defaults and item placeholders, read from the assembly (no file reads from the brand folder at run time). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\docs\media\Stratos_Brand_System_v3\source\stratos-library-*.png" LogicalName="brand/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\docs\media\Stratos_Brand_System_v3\source\stratos-placeholder-*.png" LogicalName="brand/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- PROF-09: the built-in profile avatars (the pictorial ones; the initial-on-colour placeholders are drawn by the clients). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\avatars\256\avatar-??-*.webp" LogicalName="avatars/256/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\avatars\512\avatar-??-*.webp" LogicalName="avatars/512/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

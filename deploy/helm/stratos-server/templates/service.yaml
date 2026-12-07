@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) Stratos Contributors. See LICENSE in the project root.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "stratos-server.fullname" . }}
+  labels:
+    {{- include "stratos-server.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "stratos-server.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.httpPort }}
+      targetPort: http
+      protocol: TCP
+    - name: jellyfin
+      port: {{ .Values.service.jellyfinPort }}
+      targetPort: jellyfin
+      protocol: TCP

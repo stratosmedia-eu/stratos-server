@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The SQLite database provider (D-15): every SQL statement, migration, and Microsoft.Data.Sqlite type lives here. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="dbup-sqlite" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Stratos.Core\Stratos.Core.csproj" />
+    <ProjectReference Include="..\Stratos.Core.Database\Stratos.Core.Database.csproj" />
+  </ItemGroup>
+
+  <!-- Forward-only migrations, NNNN_description.sql (api-conventions.md). Never edit one that was released. -->
+  <ItemGroup>
+    <EmbeddedResource Include="migrations\*.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Stratos.Database.Sqlite.Tests" />
+  </ItemGroup>
+
+</Project>

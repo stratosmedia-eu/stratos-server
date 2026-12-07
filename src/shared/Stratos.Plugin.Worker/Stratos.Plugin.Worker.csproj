@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>Original MIT host for Stratos out-of-process .NET plugin workers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Grpc.AspNetCore.Server" />
+    <ProjectReference Include="..\Stratos.Plugin.Protocol\Stratos.Plugin.Protocol.csproj" />
+  </ItemGroup>
+</Project>

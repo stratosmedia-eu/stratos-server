@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Hand-written TMDb responses (invented titles and ids), served by FakeTmdbHandler. -->
+    <EmbeddedResource Include="Metadata\Tmdb\Fixtures\*.json" LogicalName="Fixtures/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\sms\plugins\Stratos.Plugin.Video\Stratos.Plugin.Video.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Remove="Stratos.Plugin.Worker.TestHost/**/*.cs" />
+    <ProjectReference Include="../../../src/shared/Stratos.Plugin.Worker/Stratos.Plugin.Worker.csproj" />
+    <ProjectReference Include="../Stratos.Plugin.Protocol.Conformance/Stratos.Plugin.Protocol.Conformance.csproj" />
+    <ProjectReference Include="Stratos.Plugin.Worker.TestHost/Stratos.Plugin.Worker.TestHost.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="CopyWorkerTestHost" AfterTargets="Build">
+    <ItemGroup>
+      <WorkerTestHostFile Include="$(MSBuildProjectDirectory)/Stratos.Plugin.Worker.TestHost/bin/$(Configuration)/net10.0/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WorkerTestHostFile)"
+          DestinationFiles="@(WorkerTestHostFile->'$(OutDir)worker-sample/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>

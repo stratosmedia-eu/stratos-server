@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The storage providers (D-11): the only code that touches library files. Contracts are in Stratos.Core/Storage. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <!-- SMB2/3 client (D-11, spike NSRC-01). LGPL-3.0-or-later: allowed in SMS, never in src/shared or src/smrs. -->
+    <PackageReference Include="SMBLibrary" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Stratos.Core\Stratos.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Stratos.Storage.Tests" />
+  </ItemGroup>
+
+</Project>

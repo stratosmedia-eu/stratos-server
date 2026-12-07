@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Stratos.Core\Stratos.Core.csproj" />
+    <ProjectReference Include="..\..\Stratos.Core.Database\Stratos.Core.Database.csproj" />
+    <ProjectReference Include="..\..\..\shared\Stratos.Plugin.Abstractions\Stratos.Plugin.Abstractions.csproj" />
+  </ItemGroup>
+
+  <!-- The plugin's own migrations, one folder per database provider (D-15, PluginMigrations). -->
+  <ItemGroup>
+    <EmbeddedResource Include="migrations\**\*.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Stratos.Plugin.Ebooks.Tests" />
+  </ItemGroup>
+
+</Project>

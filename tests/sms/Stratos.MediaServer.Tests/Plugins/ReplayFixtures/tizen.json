@@ -1,0 +1,80 @@
+{
+  "client": "Jellyfin for Tizen",
+  "version": "1.1.0",
+  "provenance": "Recorded route inventory: Routes/observed-routes.tsv and JFC.md owner checks, 2026-10-16. Browse prerequisites and parameters reconstructed from JFC-R4; no raw traffic or credentials retained.",
+  "requests": [
+    {
+      "method": "GET",
+      "url": "/System/Info/Public",
+      "openApiPath": "/System/Info/Public",
+      "body": null,
+      "required": [
+        "Version",
+        "Id"
+      ]
+    },
+    {
+      "method": "GET",
+      "url": "/System/Endpoint",
+      "openApiPath": "/System/Endpoint",
+      "body": null,
+      "required": [
+        "IsLocal",
+        "IsInNetwork"
+      ]
+    },
+    {
+      "method": "GET",
+      "url": "/UserViews",
+      "openApiPath": "/UserViews",
+      "body": null,
+      "required": [
+        "Items",
+        "TotalRecordCount",
+        "StartIndex"
+      ]
+    },
+    {
+      "method": "GET",
+      "url": "/Items?ParentId={library}&Recursive=true&IncludeItemTypes=Movie&Limit=20",
+      "openApiPath": "/Items",
+      "body": null,
+      "required": [
+        "Items",
+        "TotalRecordCount",
+        "StartIndex"
+      ]
+    },
+    {
+      "method": "GET",
+      "url": "/Items/{item}/ThemeMedia",
+      "openApiPath": "/Items/{itemId}/ThemeMedia",
+      "body": null,
+      "required": [
+        "ThemeSongsResult",
+        "ThemeVideosResult"
+      ]
+    },
+    {
+      "method": "GET",
+      "url": "/Items/{item}/Similar",
+      "openApiPath": "/Items/{itemId}/Similar",
+      "body": null,
+      "required": [
+        "Items",
+        "TotalRecordCount",
+        "StartIndex"
+      ]
+    },
+    {
+      "method": "POST",
+      "url": "/Items/{item}/PlaybackInfo",
+      "openApiPath": "/Items/{itemId}/PlaybackInfo",
+      "body": "{\"EnableDirectPlay\":true,\"EnableDirectStream\":true}",
+      "required": [
+        "MediaSources",
+        "PlaySessionId"
+      ]
+    }
+  ]
+}

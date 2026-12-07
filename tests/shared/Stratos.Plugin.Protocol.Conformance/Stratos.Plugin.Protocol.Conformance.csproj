@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Test support, not a test project: the conformance suite every worker must pass (OOP-01), as an abstract class. A
+    test project derives one class per worker and says how to start it; the worker can be written in any language.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Remove="xunit.v3" />
+    <PackageReference Remove="coverlet.MTP" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\shared\Stratos.Plugin.Protocol\Stratos.Plugin.Protocol.csproj" />
+  </ItemGroup>
+
+</Project>

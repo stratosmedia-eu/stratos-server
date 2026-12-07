@@ -1,0 +1,15 @@
+{
+  // To update Uno, change the Uno.Sdk version here. See https://aka.platform.uno/upgrade-uno-packages
+  "msbuild-sdks": {
+    "Uno.Sdk": "6.7.30"
+  },
+  "sdk": {
+    "version": "10.0.100",
+    "rollForward": "latestFeature",
+    "allowPrerelease": false
+  },
+  // xUnit v3 runs on Microsoft.Testing.Platform; .NET 10 `dotnet test` needs this opt-in (no VSTest).
+  "test": {
+    "runner": "Microsoft.Testing.Platform"
+  }
+}
