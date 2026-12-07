@@ -1,0 +1,48 @@
+version: 3
+inheritance: true
+language: en-GB
+
+fun:
+  tone_instructions: "Be concise and specific. Plain English. Point to the line and say what breaks."
+
+reviews:
+  behavior:
+    profile: assertive
+    path_filters:
+      - "!**/bin/**"
+      - "!**/obj/**"
+      - "!**/*.Designer.cs"
+      - "!src/sms/Stratos.MediaServer/Assets/avatars/**"
+      - "!docs/media/**"
+      - "!src/shared/i18n/*.json"
+      - "src/shared/i18n/en.json"
+      - "!src/shared/i18n/*.meta.json"
+    security_risk_instructions: >
+      Self-hosted media server. Flag: SQL not parameterised with Dapper; file paths not checked against
+      the library root or containing ".."; user input reaching FFmpeg arguments; secrets or tokens in
+      URLs or logs (only the short-lived stream token may be in a URL); auth changes that weaken
+      Ed25519/EdDSA JWT, 15-minute access tokens, Argon2id (m=131072, t=3, p=1) or the refresh cookie
+      (HttpOnly, SameSite=Strict); outbound calls that skip the outbound guard; a query that skips the
+      content access policy; private keys outside the encrypted identity file.
+    merge_risk_instructions: >
+      Database migrations are forward-only and exist for both SQLite and PostgreSQL with the same number
+      and name; an edited old migration or one missing for one provider is high risk. Code under
+      src/shared (MIT) must not reference AGPL or GPL projects or contain adapted upstream code.
+      Durations are milliseconds, never ticks, outside the Jellyfin-compatible routes. A changed /api/v1
+      contract that is not backward compatible is high risk.
+    status:
+      progress_updates: true
+      fail_on_error: false
+  auto_review:
+    enabled: true
+    drafts: false
+    incremental_review: true
+  output:
+    review_details: false
+    chat:
+      allow_non_org_members: false
+    metadata:
+      labels:
+        mode: off
+      reviewers:
+        mode: off
