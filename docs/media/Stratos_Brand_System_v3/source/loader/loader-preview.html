@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratos loader preview</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #080f23; color: #f0f5ff; font: 16px/1.5 system-ui, sans-serif; }
+  main { width: min(100% - 40px, 960px); margin: 42px auto 56px; }
+  h1 { margin: 0 0 24px; font-size: clamp(1.7rem, 5vw, 2.3rem); letter-spacing: -.035em; }
+  h2 { margin: 0 0 12px; font-size: 1.15rem; }
+  .gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  figure { margin: 0; min-width: 0; }
+  .surface { position: relative; display: grid; place-items: center; min-height: 164px; overflow: hidden;
+    border: 1px solid #ffffff23; border-radius: 16px; background: #0b1e4d; }
+  .light { background: #f5f7fc; border-color: #d9e1ee; }
+  .pair { display: flex; align-items: center; justify-content: center; gap: 26px; }
+  .scene { position: absolute; width: 100%; height: 100%; inset: 0; }
+  .sample { display: flex; isolation: isolate; }
+  figcaption { margin: 8px 2px 12px; color: #c0cde6; font-size: .9rem; }
+  .orbit { transform-box: view-box; transform-origin: 50% 50%; animation: orbit 1600ms infinite; }
+  .slow .orbit { animation-duration: 4000ms; }
+  @keyframes orbit {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.3333,.1833,.6667,.5167); }
+    50% { transform: rotate(180deg); animation-timing-function: cubic-bezier(.3333,.4833,.6667,.8167); }
+    100% { transform: rotate(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) { .orbit { animation-duration: 4000ms; } }
+  fieldset { margin: 0; min-width: 0; padding: 0; border: 0; }
+  legend { margin-bottom: 12px; padding: 0; font-weight: 650; }
+  .option { position: absolute; opacity: 0; }
+  label { display: inline-grid; place-items: center; min-width: 47px; min-height: 36px;
+    margin: 0 4px 12px 0; padding: 0 7px; border-radius: 20px; border: 1px solid #6681ac;
+    cursor: pointer; font-size: .85rem; }
+  .option:checked + label { color: #0b1e4d; background: #e7f1ff; border-color: #e7f1ff; }
+  .option:focus + label { outline: 2px solid #38bdf8; outline-offset: 3px; }
+  .progress { opacity: 0; fill: none; stroke: #38bdf8; stroke-width: 3.5; stroke-linecap: round; }
+  #p25:checked ~ .surface .p25, #p50:checked ~ .surface .p50,
+  #p75:checked ~ .surface .p75, #p100:checked ~ .surface .p100 { opacity: 1; }
+  .modes { margin-top: 20px; }
+  @media (max-width: 560px) { .gallery { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Stratos loader preview</h1>
+<div class="gallery">
+  <figure>
+    <div class="surface pair">
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112"
+  data-origin-x="56" data-origin-y="56">
+  <defs>
+    <linearGradient id="large-dark-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#38BDF8"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <radialGradient id="large-dark-halo">
+      <stop offset=".64" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="large-dark-fade" gradientUnits="userSpaceOnUse" x1="22.743" y1="48.931" x2="56" y2="22">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="0.67" stop-color="#38BDF8" stop-opacity="0.48"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0.78"/>
+    </linearGradient>
+  </defs>
+  <g id="large-dark-planet">
+    <circle cx="56" cy="56" r="31" fill="url(#large-dark-halo)"/>
+    <circle cx="56" cy="56" r="20" fill="url(#large-dark-body)"/>
+  </g>
+  <g id="large-dark-ring">
+    <circle cx="56" cy="56" r="20" fill="none" stroke="#38BDF8"
+      stroke-width="1.75" stroke-opacity="0.85"/>
+  </g>
+  <g id="large-dark-orbit" class="orbit">
+    <g id="large-dark-trail">
+      <path d="M22.743 48.931 A34 34 0 0 1 56 22" fill="none"
+        stroke="url(#large-dark-fade)" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g id="large-dark-moon">
+      <circle cx="56" cy="22" r="5.5" fill="#38BDF8"/>
+    </g>
+  </g>
+</svg>
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+  data-origin-x="12" data-origin-y="12">
+  <defs>
+    <linearGradient id="small-dark-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#2563EB"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="small-dark-fade" gradientUnits="userSpaceOnUse" x1="3.686" y1="10.233" x2="12" y2="3.5">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="0.28" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="0.65" stop-color="#38BDF8" stop-opacity="0.52"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0.86"/>
+    </linearGradient>
+  </defs>
+  <g id="small-dark-planet">
+    <circle cx="12" cy="12" r="4.4" fill="url(#small-dark-body)"/>
+  </g>
+  <g id="small-dark-ring">
+    <circle cx="12" cy="12" r="4.4" fill="none" stroke="#38BDF8"
+      stroke-width="1.15" stroke-opacity="0.85"/>
+  </g>
+  <g id="small-dark-orbit" class="orbit">
+    <g id="small-dark-trail">
+      <path d="M3.686 10.233 A8.5 8.5 0 0 1 12 3.5" fill="none"
+        stroke="url(#small-dark-fade)" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <g id="small-dark-moon">
+      <circle cx="12" cy="3.5" r="1.9" fill="#38BDF8"/>
+    </g>
+  </g>
+</svg>
+    </div>
+    <figcaption>Navy · 112 px and 24 px</figcaption>
+  </figure>
+  <figure>
+    <div class="surface light pair">
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112"
+  data-origin-x="56" data-origin-y="56">
+  <defs>
+    <linearGradient id="large-light-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#2563EB"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <radialGradient id="large-light-halo">
+      <stop offset=".64" stop-color="#38BDF8" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="large-light-fade" gradientUnits="userSpaceOnUse" x1="22.743" y1="48.931" x2="56" y2="22">
+      <stop offset="0" stop-color="#1D4ED8" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#1D4ED8" stop-opacity="0.18"/>
+      <stop offset="0.67" stop-color="#1D4ED8" stop-opacity="0.48"/>
+      <stop offset="1" stop-color="#1D4ED8" stop-opacity="0.78"/>
+    </linearGradient>
+  </defs>
+  <g id="large-light-planet">
+    <circle cx="56" cy="56" r="31" fill="url(#large-light-halo)"/>
+    <circle cx="56" cy="56" r="20" fill="url(#large-light-body)"/>
+  </g>
+  <g id="large-light-ring">
+    <circle cx="56" cy="56" r="20" fill="none" stroke="#1D4ED8"
+      stroke-width="1.75" stroke-opacity="0.75"/>
+  </g>
+  <g id="large-light-orbit" class="orbit">
+    <g id="large-light-trail">
+      <path d="M22.743 48.931 A34 34 0 0 1 56 22" fill="none"
+        stroke="url(#large-light-fade)" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g id="large-light-moon">
+      <circle cx="56" cy="22" r="5.5" fill="#1D4ED8"/>
+    </g>
+  </g>
+</svg>
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+  data-origin-x="12" data-origin-y="12">
+  <defs>
+    <linearGradient id="small-light-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#2563EB"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="small-light-fade" gradientUnits="userSpaceOnUse" x1="3.686" y1="10.233" x2="12" y2="3.5">
+      <stop offset="0" stop-color="#1D4ED8" stop-opacity="0"/>
+      <stop offset="0.28" stop-color="#1D4ED8" stop-opacity="0.24"/>
+      <stop offset="0.65" stop-color="#1D4ED8" stop-opacity="0.52"/>
+      <stop offset="1" stop-color="#1D4ED8" stop-opacity="0.86"/>
+    </linearGradient>
+  </defs>
+  <g id="small-light-planet">
+    <circle cx="12" cy="12" r="4.4" fill="url(#small-light-body)"/>
+  </g>
+  <g id="small-light-ring">
+    <circle cx="12" cy="12" r="4.4" fill="none" stroke="#1D4ED8"
+      stroke-width="1.15" stroke-opacity="0.75"/>
+  </g>
+  <g id="small-light-orbit" class="orbit">
+    <g id="small-light-trail">
+      <path d="M3.686 10.233 A8.5 8.5 0 0 1 12 3.5" fill="none"
+        stroke="url(#small-light-fade)" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <g id="small-light-moon">
+      <circle cx="12" cy="3.5" r="1.9" fill="#1D4ED8"/>
+    </g>
+  </g>
+</svg>
+    </div>
+    <figcaption>Light surface · 112 px and 24 px</figcaption>
+  </figure>
+  <figure>
+    <div class="surface">
+<svg class="scene" aria-hidden="true" viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice">
+  <defs><linearGradient id="day-sky" x2="0" y2="1">
+    <stop stop-color="#A9D6EE"/><stop offset="1" stop-color="#FFF6DF"/>
+  </linearGradient></defs>
+  <rect width="400" height="200" fill="url(#day-sky)"/>
+  <circle cx="310" cy="45" r="23" fill="#FFFCED"/>
+  <path fill="#E7E9EE" d="M0 126 63 81 107 102 160 58 212 109 248 86 300 124 355 69 400 105V200H0Z"/>
+  <path fill="#B9CCDA" d="M0 145 56 118 109 140 166 103 205 127 263 107 312 134 364 101 400 122V200H0Z"/>
+  <path fill="#94B5C8" d="M0 147Q59 124 119 152T237 156 400 149V200H0Z"/>
+  <path fill="#789EAF" d="M0 182Q80 151 146 174T292 179 400 167V200H0Z"/>
+</svg>
+<div class="sample"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112"
+  data-origin-x="56" data-origin-y="56">
+  <defs>
+    <linearGradient id="video-day-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#38BDF8"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <radialGradient id="video-day-halo">
+      <stop offset=".64" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="video-day-fade" gradientUnits="userSpaceOnUse" x1="22.743" y1="48.931" x2="56" y2="22">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="0.67" stop-color="#38BDF8" stop-opacity="0.48"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0.78"/>
+    </linearGradient>
+  </defs>
+  <circle id="video-day-backing" cx="56" cy="56" r="49" fill="#0B1E4D" fill-opacity=".94"
+    stroke="#38BDF8" stroke-opacity=".24" stroke-width="1"/>
+  <g id="video-day-planet">
+    <circle cx="56" cy="56" r="31" fill="url(#video-day-halo)"/>
+    <circle cx="56" cy="56" r="20" fill="url(#video-day-body)"/>
+  </g>
+  <g id="video-day-ring">
+    <circle cx="56" cy="56" r="20" fill="none" stroke="#38BDF8"
+      stroke-width="1.75" stroke-opacity="0.85"/>
+  </g>
+  <g id="video-day-orbit" class="orbit">
+    <g id="video-day-trail">
+      <path d="M22.743 48.931 A34 34 0 0 1 56 22" fill="none"
+        stroke="url(#video-day-fade)" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g id="video-day-moon">
+      <circle cx="56" cy="22" r="5.5" fill="#38BDF8"/>
+    </g>
+  </g>
+</svg></div>
+    </div>
+    <figcaption>Buffering · bright frame</figcaption>
+  </figure>
+  <figure>
+    <div class="surface">
+<svg class="scene" aria-hidden="true" viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice">
+  <defs><linearGradient id="night-sky" x2="0" y2="1">
+    <stop stop-color="#080B18"/><stop offset="1" stop-color="#293559"/>
+  </linearGradient></defs>
+  <rect width="400" height="200" fill="url(#night-sky)"/>
+  <circle cx="310" cy="45" r="18" fill="#D9DFEE" opacity=".77"/>
+  <path fill="#222842" d="M0 126 63 81 107 102 160 58 212 109 248 86 300 124 355 69 400 105V200H0Z"/>
+  <path fill="#181F35" d="M0 145 56 118 109 140 166 103 205 127 263 107 312 134 364 101 400 122V200H0Z"/>
+  <path fill="#11192B" d="M0 147Q59 124 119 152T237 156 400 149V200H0Z"/>
+  <path fill="#0A1121" d="M0 182Q80 151 146 174T292 179 400 167V200H0Z"/>
+</svg>
+<div class="sample"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112"
+  data-origin-x="56" data-origin-y="56">
+  <defs>
+    <linearGradient id="video-night-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#38BDF8"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <radialGradient id="video-night-halo">
+      <stop offset=".64" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="video-night-fade" gradientUnits="userSpaceOnUse" x1="22.743" y1="48.931" x2="56" y2="22">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="0.67" stop-color="#38BDF8" stop-opacity="0.48"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0.78"/>
+    </linearGradient>
+  </defs>
+  <circle id="video-night-backing" cx="56" cy="56" r="49" fill="#0B1E4D" fill-opacity=".94"
+    stroke="#38BDF8" stroke-opacity=".24" stroke-width="1"/>
+  <g id="video-night-planet">
+    <circle cx="56" cy="56" r="31" fill="url(#video-night-halo)"/>
+    <circle cx="56" cy="56" r="20" fill="url(#video-night-body)"/>
+  </g>
+  <g id="video-night-ring">
+    <circle cx="56" cy="56" r="20" fill="none" stroke="#38BDF8"
+      stroke-width="1.75" stroke-opacity="0.85"/>
+  </g>
+  <g id="video-night-orbit" class="orbit">
+    <g id="video-night-trail">
+      <path d="M22.743 48.931 A34 34 0 0 1 56 22" fill="none"
+        stroke="url(#video-night-fade)" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g id="video-night-moon">
+      <circle cx="56" cy="22" r="5.5" fill="#38BDF8"/>
+    </g>
+  </g>
+</svg></div>
+    </div>
+    <figcaption>Buffering · dark frame</figcaption>
+  </figure>
+</div>
+<div class="gallery modes">
+  <section>
+    <h2>Reduced motion</h2>
+    <figure>
+      <div class="surface pair">
+<svg class="slow" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112"
+  data-origin-x="56" data-origin-y="56">
+  <defs>
+    <linearGradient id="slow-large-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#38BDF8"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <radialGradient id="slow-large-halo">
+      <stop offset=".64" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="slow-large-fade" gradientUnits="userSpaceOnUse" x1="22.743" y1="48.931" x2="56" y2="22">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="0.67" stop-color="#38BDF8" stop-opacity="0.48"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0.78"/>
+    </linearGradient>
+  </defs>
+  <g id="slow-large-planet">
+    <circle cx="56" cy="56" r="31" fill="url(#slow-large-halo)"/>
+    <circle cx="56" cy="56" r="20" fill="url(#slow-large-body)"/>
+  </g>
+  <g id="slow-large-ring">
+    <circle cx="56" cy="56" r="20" fill="none" stroke="#38BDF8"
+      stroke-width="1.75" stroke-opacity="0.85"/>
+  </g>
+  <g id="slow-large-orbit" class="orbit">
+    <g id="slow-large-trail">
+      <path d="M22.743 48.931 A34 34 0 0 1 56 22" fill="none"
+        stroke="url(#slow-large-fade)" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g id="slow-large-moon">
+      <circle cx="56" cy="22" r="5.5" fill="#38BDF8"/>
+    </g>
+  </g>
+</svg>
+<svg class="slow" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+  data-origin-x="12" data-origin-y="12">
+  <defs>
+    <linearGradient id="slow-small-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#2563EB"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="slow-small-fade" gradientUnits="userSpaceOnUse" x1="3.686" y1="10.233" x2="12" y2="3.5">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="0.28" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="0.65" stop-color="#38BDF8" stop-opacity="0.52"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0.86"/>
+    </linearGradient>
+  </defs>
+  <g id="slow-small-planet">
+    <circle cx="12" cy="12" r="4.4" fill="url(#slow-small-body)"/>
+  </g>
+  <g id="slow-small-ring">
+    <circle cx="12" cy="12" r="4.4" fill="none" stroke="#38BDF8"
+      stroke-width="1.15" stroke-opacity="0.85"/>
+  </g>
+  <g id="slow-small-orbit" class="orbit">
+    <g id="slow-small-trail">
+      <path d="M3.686 10.233 A8.5 8.5 0 0 1 12 3.5" fill="none"
+        stroke="url(#slow-small-fade)" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <g id="slow-small-moon">
+      <circle cx="12" cy="3.5" r="1.9" fill="#38BDF8"/>
+    </g>
+  </g>
+</svg>
+      </div>
+      <figcaption>4 seconds per orbit</figcaption>
+    </figure>
+  </section>
+  <fieldset>
+    <legend>Determinate progress</legend>
+    <input class="option" type="radio" name="progress" id="p0">
+    <label for="p0">0%</label>
+    <input class="option" type="radio" name="progress" id="p25">
+    <label for="p25">25%</label>
+    <input class="option" type="radio" name="progress" id="p50" checked>
+    <label for="p50">50%</label>
+    <input class="option" type="radio" name="progress" id="p75">
+    <label for="p75">75%</label>
+    <input class="option" type="radio" name="progress" id="p100">
+    <label for="p100">100%</label>
+    <div class="surface">
+<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112"
+  data-origin-x="56" data-origin-y="56">
+  <defs>
+    <linearGradient id="progress-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#38BDF8"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <radialGradient id="progress-halo">
+      <stop offset=".64" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="progress-planet">
+    <circle cx="56" cy="56" r="31" fill="url(#progress-halo)"/>
+    <circle cx="56" cy="56" r="20" fill="url(#progress-body)"/>
+  </g>
+  <g id="progress-ring">
+    <circle cx="56" cy="56" r="20" fill="none" stroke="#38BDF8"
+      stroke-width="1.75" stroke-opacity="0.85"/>
+  </g>
+  <circle cx="56" cy="56" r="34" fill="none" stroke="#38BDF8" stroke-opacity=".23" stroke-width="3.5"/>
+  <g class="progress p25"><path d="M56 22 A34 34 0 0 1 90.0 56.0"/><circle cx="90.0" cy="56.0" r="5.5" fill="#38BDF8" stroke="none"/></g>
+  <g class="progress p50"><path d="M56 22 A34 34 0 0 1 56.0 90.0"/><circle cx="56.0" cy="90.0" r="5.5" fill="#38BDF8" stroke="none"/></g>
+  <g class="progress p75"><path d="M56 22 A34 34 0 1 1 22.0 56.0"/><circle cx="22.0" cy="56.0" r="5.5" fill="#38BDF8" stroke="none"/></g>
+  <g class="progress p100"><circle cx="56" cy="56" r="34"/></g>
+</svg>
+    </div>
+  </fieldset>
+</div>
+</main>
+</body>
+</html>

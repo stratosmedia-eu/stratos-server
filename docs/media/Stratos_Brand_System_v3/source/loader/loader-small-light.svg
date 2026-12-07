@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+  data-origin-x="12" data-origin-y="12">
+  <defs>
+    <linearGradient id="small-light-body" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop stop-color="#2563EB"/>
+      <stop offset=".43" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="small-light-fade" gradientUnits="userSpaceOnUse" x1="3.686" y1="10.233" x2="12" y2="3.5">
+      <stop offset="0" stop-color="#1D4ED8" stop-opacity="0"/>
+      <stop offset="0.28" stop-color="#1D4ED8" stop-opacity="0.24"/>
+      <stop offset="0.65" stop-color="#1D4ED8" stop-opacity="0.52"/>
+      <stop offset="1" stop-color="#1D4ED8" stop-opacity="0.86"/>
+    </linearGradient>
+  </defs>
+  <g id="planet">
+    <circle cx="12" cy="12" r="4.4" fill="url(#small-light-body)"/>
+  </g>
+  <g id="ring">
+    <circle cx="12" cy="12" r="4.4" fill="none" stroke="#1D4ED8"
+      stroke-width="1.15" stroke-opacity="0.75"/>
+  </g>
+  <g id="orbit">
+    <g id="trail">
+      <path d="M3.686 10.233 A8.5 8.5 0 0 1 12 3.5" fill="none"
+        stroke="url(#small-light-fade)" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+    <g id="moon">
+      <circle cx="12" cy="3.5" r="1.9" fill="#1D4ED8"/>
+    </g>
+  </g>
+</svg>
