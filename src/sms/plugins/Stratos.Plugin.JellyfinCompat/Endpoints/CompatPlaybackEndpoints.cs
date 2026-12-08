@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Stratos.Core.Items.Queries;
+using Stratos.Core.Playback;
 using Stratos.Core.Storage;
 using Stratos.Core.Streaming;
 using Stratos.Core.Streaming.Decisions;
@@ -94,14 +95,43 @@ internal static partial class CompatPlaybackEndpoints
             }
         }
 
-        if (await queries.GetAsync(itemId, Profile(user), cancellationToken) is not { Kind: var kind, Container: { } container } item
-            || (kind != ItemKind.Movie && kind != ItemKind.Episode))
+        var profile = Profile(user);
+        if (await queries.GetAsync(itemId, profile, cancellationToken) is not { } item
+            || (item.Kind != ItemKind.Movie && item.Kind != ItemKind.Episode && item.Kind != ItemKind.MoviePart))
+        {
+            return Results.NotFound();
+        }
+
+        long? partPositionMs = null;
+        if (item.Kind == ItemKind.Movie
+            && Guid.TryParse(body?.MediaSourceId ?? request.Query["MediaSourceId"].ToString(), out var sourceId)
+            && await FindPartAsync(queries, itemId, sourceId, profile, cancellationToken) is { } requestedPart)
+        {
+            item = requestedPart;
+        }
+        else if (item.Kind == ItemKind.Movie && await MovieTimeline.LoadAsync(queries, item, profile, cancellationToken) is { } timeline)
+        {
+            var ticks = body?.StartTimeTicks ?? Long(request, "startTimeTicks") ?? 0;
+            var (part, position) = timeline.Locate(Math.Max(0, ticks) / 10_000);
+            partPositionMs = position;
+            if (part.Id != itemId)
+            {
+                if (await queries.GetAsync(part.Id, profile, cancellationToken) is not { } selected)
+                {
+                    return Results.NotFound();
+                }
+
+                item = selected;
+            }
+        }
+
+        if (item.Container is not { } container)
         {
             return Results.NotFound();
         }
 
         // ENG-04: only queued here; this answer does not wait for the measurement.
-        await bitrates.RequestAsync(itemId, item.Streams, cancellationToken);
+        await bitrates.RequestAsync(item.Id, item.Streams, cancellationToken);
 
         var source = BaseItemMapper.MapSource(item);
         var token = CompatCredentials.ReadToken(request);
@@ -140,7 +170,7 @@ internal static partial class CompatPlaybackEndpoints
             return Results.Json(new PlaybackInfoResponse([CompatSubtitleDelivery.Apply(refused, device, transcoded: true, token, appDevice, userAgent)], playSessionId, NoCompatibleStream), CompatJson.Options);
         }
 
-        var started = await sessions.StartAsync(new PlaybackSessionRequest(itemId, Profile(user), signInId, decision, playback.StartPositionMs, item.DurationMs), cancellationToken);
+        var started = await sessions.StartAsync(new PlaybackSessionRequest(item.Id, profile, signInId, decision, partPositionMs ?? playback.StartPositionMs, item.DurationMs), cancellationToken);
         if (started.IsFailure)
         {
             return Results.Json(new PlaybackInfoResponse([CompatSubtitleDelivery.Apply(refused, device, transcoded: true, token, appDevice, userAgent)], playSessionId, NoCompatibleStream), CompatJson.Options);
@@ -182,9 +212,23 @@ internal static partial class CompatPlaybackEndpoints
     private static int? Int(HttpRequest request, string name) =>
         int.TryParse(request.Query[name].ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;
 
-    private static async Task<IResult> StreamAsync(Guid itemId, ClaimsPrincipal user, [FromServices] IDirectPlayFiles files, [FromServices] ILoggerFactory loggers, CancellationToken cancellationToken)
+    internal static async Task<BrowseItem?> FindPartAsync(
+        IItemBrowseQueries queries, Guid filmId, Guid sourceId, Guid profileId, CancellationToken cancellationToken) =>
+        sourceId != filmId && await queries.GetAsync(sourceId, profileId, cancellationToken) is { ParentId: { } parent } part
+            && part.Kind == ItemKind.MoviePart && parent == filmId ? part : null;
+
+    private static async Task<IResult> StreamAsync(Guid itemId, HttpRequest request, ClaimsPrincipal user, [FromServices] IDirectPlayFiles files,
+        [FromServices] IItemBrowseQueries queries, [FromServices] ILoggerFactory loggers, CancellationToken cancellationToken)
     {
-        var opened = await files.OpenAsync(itemId, Profile(user), cancellationToken);
+        var profile = Profile(user);
+        var sourceId = itemId;
+        if (Guid.TryParse(request.Query["MediaSourceId"], out var requested)
+            && await FindPartAsync(queries, itemId, requested, profile, cancellationToken) is { } part)
+        {
+            sourceId = part.Id;
+        }
+
+        var opened = await files.OpenAsync(sourceId, profile, cancellationToken);
         if (opened.IsFailure)
         {
             return StorageErrors.IsOffline(opened.Error) ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.NotFound();

@@ -3,15 +3,21 @@
 
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Stratos.Core.Items;
+using Stratos.Core.Scanning;
+using Stratos.Core.Streaming.Profiles;
 using Stratos.MediaServer.Tests.Auth;
 using Stratos.MediaServer.Tests.Streaming;
+using Stratos.Sdk.Items;
 using Stratos.Sdk.Playback;
+using Stratos.Sdk.Progress;
+using Stratos.Sdk.Serialization;
 
 namespace Stratos.MediaServer.Tests.Plugins;
 
@@ -86,6 +92,95 @@ public sealed class CompatPlaybackTests : IDisposable
         using var followed = await world.SendAsync(HttpMethod.Get, url, null, range: new RangeHeaderValue(10, 19));
         followed.StatusCode.Should().Be(HttpStatusCode.PartialContent);
         (await followed.Content.ReadAsByteArrayAsync(Cancel)).Should().Equal(world.Streams.LocalContent[10..20]);
+    }
+
+    /// <summary>Verifies that a split film resumes in the correct file on both ports and keeps one progress record.</summary>
+    [Fact]
+    public async Task PlaybackInfo_StackedMovie_PartsShareFilmProgress()
+    {
+        await using var world = await CompatWorld.StartAsync(_folder);
+        var film = world.Streams.LocalFilm;
+        var items = world.Streams.Services.GetRequiredService<IMediaItemRepository>();
+        (await items.UpdateAsync(film.WithDuration(300_000).Value, Cancel)).IsSuccess.Should().BeTrue();
+        var partId = Guid.CreateVersion7();
+        const string relativePath = "movie-cd2.mkv";
+        byte[] partBytes = [21, 64, 121, 253];
+        await File.WriteAllBytesAsync(Path.Combine(_folder, relativePath), partBytes, Cancel);
+        await world.Streams.Services.GetRequiredService<IScanStore>().AddPartAsync(
+            new ItemPart(partId, film.Id, world.Streams.LocalLibrary.Roots[0].Id, relativePath, 2, null, partBytes.Length, world.Streams.Clock.GetUtcNow()), Cancel);
+        var part = await items.GetByIdAsync(partId, Cancel);
+        Assert.NotNull(part);
+        (await items.UpdateAsync(part.WithDuration(200_000).Value, Cancel)).IsSuccess.Should().BeTrue();
+        (await items.ReplaceStreamsAsync(partId,
+            [MediaStream.Create(0, MediaStreamKind.Video, "h264", width: 1920, height: 1080).Value,
+             MediaStream.Create(1, MediaStreamKind.Audio, "aac", channels: 2, isDefault: true).Value], Cancel)).IsSuccess.Should().BeTrue();
+
+        var native = world.Streams.Client;
+        var detail = await native.GetFromJsonAsync<MediaItemDetailDto>($"/api/v1/items/{film.Id}", StratosJson.Options, Cancel);
+        Assert.NotNull(detail);
+        detail.Parts.Should().Equal(new MediaPartDto(film.Id, 300_000), new MediaPartDto(partId, 200_000));
+        detail.DurationMs.Should().Be(500_000);
+        var single = await native.GetFromJsonAsync<MediaItemDetailDto>($"/api/v1/items/{world.Streams.RemoteFilm.Id}", StratosJson.Options, Cancel);
+        Assert.NotNull(single);
+        single.Parts.Should().BeEmpty();
+        using var nativePlayback = await native.PostAsJsonAsync($"/api/v1/items/{film.Id}/playback-info",
+            new PlaybackInfoRequest(SamsungTizenProfile.Profile, StartPositionMs: 320_000), StratosJson.Options, Cancel);
+        nativePlayback.StatusCode.Should().Be(HttpStatusCode.OK);
+        var info = await nativePlayback.Content.ReadFromJsonAsync<PlaybackInfoResponse>(StratosJson.Options, Cancel);
+        Assert.NotNull(info);
+        (info.ItemId, info.PartId, info.PartPositionMs).Should().Be((film.Id, partId, 20_000L));
+        using var anonymous = new HttpClient();
+        (await anonymous.GetByteArrayAsync(info.StreamUrl, Cancel)).Should().Equal(partBytes);
+
+        var token = await world.TokenAsync(AdminSignIn.Email, AdminSignIn.Password);
+        using var extra = await world.SendAsync(HttpMethod.Get, $"/Videos/{film.Id:N}/AdditionalParts", token);
+        extra.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var extraDocument = JsonDocument.Parse(await extra.Content.ReadAsStringAsync(Cancel));
+        extraDocument.RootElement.GetProperty("Items")[0].GetProperty("Id").GetString().Should().Be(partId.ToString("N"));
+        using var singleParts = await world.SendAsync(HttpMethod.Get, $"/Videos/{world.Streams.RemoteFilm.Id:N}/AdditionalParts", token);
+        using var singlePartsDocument = JsonDocument.Parse(await singleParts.Content.ReadAsStringAsync(Cancel));
+        singlePartsDocument.RootElement.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
+        using var compatFilm = await world.SendAsync(HttpMethod.Get, $"/Items/{film.Id:N}", token);
+        using var compatFilmDocument = JsonDocument.Parse(await compatFilm.Content.ReadAsStringAsync(Cancel));
+        compatFilmDocument.RootElement.GetProperty("PartCount").GetInt32().Should().Be(2);
+        using var compatInfo = await world.SendAsync(HttpMethod.Get, $"/Items/{film.Id:N}/PlaybackInfo?StartTimeTicks=3200000000", token);
+        using var compatDocument = JsonDocument.Parse(await compatInfo.Content.ReadAsStringAsync(Cancel));
+        compatDocument.RootElement.GetProperty("MediaSources")[0].GetProperty("Id").GetString().Should().Be(partId.ToString("N"));
+        using var selected = await world.SendAsync(HttpMethod.Get, $"/Items/{film.Id:N}/PlaybackInfo?MediaSourceId={partId:N}&StartTimeTicks=200000000", token);
+        using var selectedDocument = JsonDocument.Parse(await selected.Content.ReadAsStringAsync(Cancel));
+        selectedDocument.RootElement.GetProperty("MediaSources")[0].GetProperty("Id").GetString().Should().Be(partId.ToString("N"));
+        using var stream = await world.SendAsync(HttpMethod.Get, $"/Videos/{film.Id:N}/stream?MediaSourceId={partId:N}", token);
+        (await stream.Content.ReadAsByteArrayAsync(Cancel)).Should().Equal(partBytes);
+
+        using var firstProgress = await native.PostAsJsonAsync("/api/v1/accounts/me/progress",
+            new ProgressReport(film.Id, 290_000, IsPaused: true), StratosJson.Options, Cancel);
+        firstProgress.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var firstSaved = await native.GetFromJsonAsync<UserItemDataDto>($"/api/v1/accounts/me/progress/{film.Id}", StratosJson.Options, Cancel);
+        Assert.NotNull(firstSaved);
+        (firstSaved.PositionMs, firstSaved.IsPlayed).Should().Be((290_000L, false));
+
+        using var progress = await world.SendAsync(HttpMethod.Post, "/Sessions/Playing/Progress", token,
+            JsonSerializer.Serialize(new { ItemId = film.Id, MediaSourceId = partId, PositionTicks = 200_000_000L, IsPaused = true }));
+        progress.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var saved = await native.GetFromJsonAsync<UserItemDataDto>($"/api/v1/accounts/me/progress/{film.Id}", StratosJson.Options, Cancel);
+        Assert.NotNull(saved);
+        (saved.PositionMs, saved.IsPlayed).Should().Be((320_000L, false));
+        using var finished = await native.PostAsJsonAsync("/api/v1/accounts/me/progress",
+            new ProgressReport(partId, 190_000, IsPaused: true), StratosJson.Options, Cancel);
+        finished.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var watched = await native.GetFromJsonAsync<UserItemDataDto>($"/api/v1/accounts/me/progress/{film.Id}", StratosJson.Options, Cancel);
+        Assert.NotNull(watched);
+        (watched.PositionMs, watched.IsPlayed).Should().Be((0L, true));
+        using var partProgress = await world.SendAsync(HttpMethod.Get, $"/UserItems/{partId:N}/UserData", token);
+        using var partProgressDocument = JsonDocument.Parse(await partProgress.Content.ReadAsStringAsync(Cancel));
+        partProgressDocument.RootElement.GetProperty("Played").GetBoolean().Should().BeTrue();
+
+        await world.Streams.GuestAsync();
+        var guest = await world.TokenAsync(StreamWorld.GuestEmail, StreamWorld.GuestPassword);
+        using var hiddenParts = await world.SendAsync(HttpMethod.Get, $"/Videos/{film.Id:N}/AdditionalParts", guest);
+        using var hiddenPlayback = await world.SendAsync(HttpMethod.Get, $"/Items/{partId:N}/PlaybackInfo", guest);
+        hiddenParts.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        hiddenPlayback.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     /// <summary>

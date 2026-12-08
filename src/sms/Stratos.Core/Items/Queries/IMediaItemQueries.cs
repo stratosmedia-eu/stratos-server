@@ -29,6 +29,17 @@ public interface IMediaItemQueries
         PageRequest page,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Lists a slice of the same top-level library items, including collapsed collections when configured.</summary>
+    /// <param name="libraryId">The library.</param>
+    /// <param name="profileId">The asking profile.</param>
+    /// <param name="offset">The number of entries to skip.</param>
+    /// <param name="limit">The maximum number to return.</param>
+    /// <param name="includeTotalCount">Whether to count every matching entry.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>The visible slice and the total, or zero when the count is omitted.</returns>
+    Task<(IReadOnlyList<MediaItemSummaryDto> Items, int TotalCount)> ListByLibraryAsync(
+        Guid libraryId, Guid profileId, long offset, int limit, bool includeTotalCount, CancellationToken cancellationToken = default);
+
     /// <summary>Lists the items directly below an item (the seasons of a series, the episodes of a season).</summary>
     /// <param name="parentId">The identifier of the parent item.</param>
     /// <param name="profileId">The identifier of the profile that is asking.</param>

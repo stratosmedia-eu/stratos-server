@@ -23,6 +23,11 @@ namespace Stratos.Core.Database.Testing.Contracts;
 /// <param name="database">The database of the deriving test class.</param>
 public abstract class ItemBrowseQueriesContract(TestDatabase database) : RepositoryContract(database)
 {
+    /// <summary>Creates the provider query over a command-log connection factory.</summary>
+    /// <param name="factory">The provider connections with command recording.</param>
+    /// <returns>The provider browse queries.</returns>
+    protected abstract IItemBrowseQueries CreateQueries(IDbConnectionFactory factory);
+
     private static readonly DateTimeOffset _added = new(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
 
     /// <summary>Verifies that cache targets carry the episode's parent only when the item is visible to the profile.</summary>
@@ -203,6 +208,42 @@ public abstract class ItemBrowseQueriesContract(TestDatabase database) : Reposit
         forOther.Items.Single().UnplayedCount.Should().Be(2);
     }
 
+    /// <summary>Verifies rating and provider alternatives, paging after filtering, and the library boundary.</summary>
+    [Fact]
+    public async Task QueryAsync_RatingsAndProviderIds_MatchesPairsBeforePaging()
+    {
+        var account = await SeedAccountAsync(hasAllLibraries: false);
+        var library = await SeedVideoLibraryAsync();
+        var hiddenLibrary = await SeedVideoLibraryAsync();
+        await (await GetAsync<ILibraryAccessStore>()).ReplaceAsync(account.Id, [library.Id], Cancel);
+        var r = ContentRating.Create("US", "R", 17).Value;
+        var pg = ContentRating.Create("GB", "PG", 8).Value;
+        var matching = await SeedAsync(library, ItemKind.Movie, "Alpha", ratings: [r],
+            externalIds: ExternalIds.Create([new("tmdb", "42")]).Value);
+        var otherMatch = await SeedAsync(library, ItemKind.Movie, "Beta", ratings: [pg],
+            externalIds: ExternalIds.Create([new("imdb", "tt42")]).Value);
+        await SeedAsync(library, ItemKind.Movie, "Decoy", ratings: [r],
+            externalIds: ExternalIds.Create([new("imdb", "42")]).Value);
+        await SeedAsync(library, ItemKind.Movie, "Unrated", externalIds: ExternalIds.Create([new("tmdb", "42")]).Value);
+        await SeedAsync(hiddenLibrary, ItemKind.Movie, "Hidden", ratings: [r],
+            externalIds: ExternalIds.Create([new("tmdb", "42")]).Value);
+        var query = new BrowseQuery
+        {
+            ProfileId = account.Profiles[0].Id,
+            OfficialRatings = ["r", "pg"],
+            ProviderIds = [new("tmdb", "42"), new("imdb", "tt42")],
+            Limit = 1,
+        };
+
+        var queries = await GetAsync<IItemBrowseQueries>();
+        var first = await queries.QueryAsync(query, Cancel);
+        var second = await queries.QueryAsync(query with { StartIndex = 1 }, Cancel);
+
+        first.Items.Select(item => item.Id).Should().Equal(matching.Id);
+        second.Items.Select(item => item.Id).Should().Equal(otherMatch.Id);
+        (first.TotalCount, second.TotalCount).Should().Be((2, 2));
+    }
+
     /// <summary>Verifies paging with a total, the title order, the sort keys, the search term, and the identifier list.</summary>
     [Fact]
     public async Task QueryAsync_PagingSortSearchAndIds_ReturnsTheSliceAndTheTotal()
@@ -349,6 +390,44 @@ public abstract class ItemBrowseQueriesContract(TestDatabase database) : Reposit
         descending.Items.Select(item => item.Title).Should().Equal("Zulu", "Alpha", "Beta", "Manual");
         otherProfile.Items.Select(item => (item.Title, item.UserPlayCount)).Should().Equal(("Manual", 1), ("Alpha", 0), ("Beta", 0), ("Zulu", 0));
         finished.Should().BeEquivalentTo(PlaybackState.Create(viewer, favorite.Id, isPlayed: true, lastPlayedAt: later).Value);
+    }
+
+    /// <summary>Verifies a 300-item slice uses the same item query and skips the standalone total-count command.</summary>
+    [Fact]
+    public async Task QueryAsync_CountDisabled_ReturnsTheSameVisiblePageWithOneCommand()
+    {
+        // Arrange
+        var account = await SeedAccountAsync(hasAllLibraries: false);
+        var profile = account.Profiles[0].Id;
+        var visible = await SeedVideoLibraryAsync("Paged movies");
+        var hidden = await SeedVideoLibraryAsync("Hidden movies");
+        await (await GetAsync<ILibraryAccessStore>()).ReplaceAsync(account.Id, [visible.Id], Cancel);
+        for (var index = 0; index < 305; index++)
+        {
+            await SeedAsync(visible, ItemKind.Movie, $"Page {index:D3}");
+        }
+
+        await SeedAsync(hidden, ItemKind.Movie, "Hidden");
+        var factory = await GetAsync<IDbConnectionFactory>();
+        var countedLog = new RecordingDbConnectionFactory(factory);
+        var uncountedLog = new RecordingDbConnectionFactory(factory);
+        var query = new BrowseQuery
+        {
+            ProfileId = profile, Recursive = true, StartIndex = 2, Limit = 300, IncludeFolderTags = false,
+        };
+
+        // Act
+        var counted = await CreateQueries(countedLog).QueryAsync(query, Cancel);
+        var uncounted = await CreateQueries(uncountedLog).QueryAsync(query with { IncludeTotalCount = false }, Cancel);
+
+        // Assert
+        counted.TotalCount.Should().Be(305);
+        uncounted.TotalCount.Should().Be(0);
+        uncounted.Items.Should().HaveCount(300);
+        uncounted.Items.Select(item => item.Id).Should().Equal(counted.Items.Select(item => item.Id));
+        countedLog.Statements.Should().HaveCount(2);
+        countedLog.Statements[0].Should().StartWith("SELECT count(*) FROM media_items");
+        uncountedLog.Statements.Should().ContainSingle().Which.Should().Be(countedLog.Statements[1]);
     }
 
     /// <summary>Verifies that a single item carries its streams, container, certification, and the profile's progress.</summary>
@@ -737,6 +816,56 @@ public abstract class ItemBrowseQueriesContract(TestDatabase database) : Reposit
         (await queries.QueryAsync(plain with { Genres = ["Horror"], Recursive = true }, Cancel)).TotalCount.Should().Be(1);
     }
 
+    /// <summary>Verifies that folded names, letter counts, bounds, and paging agree on every provider.</summary>
+    [Fact]
+    public async Task NamesAndLetters_UseTheSameFoldedSortTitleAndVisibility()
+    {
+        var queries = await GetAsync<IItemBrowseQueries>();
+        var account = await SeedAccountAsync(hasAllLibraries: false);
+        var profile = account.Profiles[0].Id;
+        var library = await SeedVideoLibraryAsync();
+        var hidden = await SeedVideoLibraryAsync();
+        await (await GetAsync<ILibraryAccessStore>()).ReplaceAsync(account.Id, [library.Id], Cancel);
+
+        await SeedAsync(library, ItemKind.Movie, "Æon Flux");
+        await SeedAsync(library, ItemKind.Movie, "A");
+        await SeedAsync(library, ItemKind.Movie, "Z displayed", sortTitle: "A_cut");
+        await SeedAsync(library, ItemKind.Movie, "Đurđica");
+        await SeedAsync(library, ItemKind.Movie, "Élite");
+        await SeedAsync(library, ItemKind.Movie, "E\u0301cho");
+        await SeedAsync(library, ItemKind.Movie, "12 Monkeys");
+        await SeedAsync(library, ItemKind.Movie, "!Bang");
+        await SeedAsync(library, ItemKind.Movie, "東京");
+        var series = await SeedAsync(library, ItemKind.Series, "Border");
+        await SeedAsync(library, ItemKind.Season, "Season", parentId: series.Id, index: 1);
+        await SeedAsync(hidden, ItemKind.Movie, "Élite hidden");
+
+        var all = await queries.ListLettersAsync(profile, library.Id, [], Cancel);
+        all.Should().Equal(("#", 3), ("A", 3), ("B", 1), ("D", 1), ("E", 2));
+        var movieLetters = await queries.ListLettersAsync(profile, library.Id, [ItemKind.Movie], Cancel);
+        movieLetters.Should().Equal(("#", 3), ("A", 3), ("D", 1), ("E", 2));
+        (await queries.ListLettersAsync(profile, hidden.Id, [], Cancel)).Should().BeEmpty();
+
+        var movies = new BrowseQuery { ParentId = library.Id, ProfileId = profile, Kinds = [ItemKind.Movie] };
+        foreach (var (letter, count) in movieLetters)
+        {
+            var page = await queries.QueryAsync(movies with { NameFilter = new BrowseNameFilter(letter, null), Limit = 1 }, Cancel);
+            page.TotalCount.Should().Be(count, letter);
+            page.Items.Should().ContainSingle();
+        }
+
+        var numbers = await queries.QueryAsync(movies with { NameFilter = new BrowseNameFilter(null, "A") }, Cancel);
+        numbers.Items.Select(item => item.Title).Should().BeEquivalentTo("12 Monkeys", "!Bang", "東京");
+        var startAtE = await queries.QueryAsync(movies with { NameFilter = new BrowseNameFilter(null, null, "é") }, Cancel);
+        startAtE.Items.Select(item => item.Title).Should().BeEquivalentTo("Élite", "E\u0301cho");
+        var range = await queries.QueryAsync(movies with { NameFilter = new BrowseNameFilter("a", "ae") }, Cancel);
+        range.Items.Should().ContainSingle().Which.Title.Should().Be("A");
+        var literal = await queries.QueryAsync(movies with { NameFilter = new BrowseNameFilter("a_", null) }, Cancel);
+        literal.Items.Should().ContainSingle().Which.Title.Should().Be("Z displayed");
+        var visibleOnly = await queries.QueryAsync(movies with { ParentId = null, NameFilter = new BrowseNameFilter("e", null) }, Cancel);
+        visibleOnly.TotalCount.Should().Be(2);
+    }
+
     /// <summary>Verifies ancestry order for video and music, including the visible library and the empty chain at its root.</summary>
     [Fact]
     public async Task Ancestors_VisibleTargets_ReturnOrderedParentsAndLibrary()
@@ -801,9 +930,12 @@ public abstract class ItemBrowseQueriesContract(TestDatabase database) : Reposit
         DateTimeOffset? added = null,
         long? durationMs = null,
         double? rating = null,
-        MediaItemDetails? details = null)
+        MediaItemDetails? details = null,
+        string? sortTitle = null,
+        ExternalIds? externalIds = null,
+        IReadOnlyList<ContentRating>? ratings = null)
     {
-        var item = MediaItem.Create(Guid.CreateVersion7(), library.Id, kind, title, added ?? _added, parentId, year: year, indexNumber: index, details: details).Value;
+        var item = MediaItem.Create(Guid.CreateVersion7(), library.Id, kind, title, added ?? _added, parentId, sortTitle: sortTitle, year: year, indexNumber: index, details: details, externalIds: externalIds, ratings: ratings).Value;
         if (durationMs is { } duration)
         {
             item = item.WithDuration(duration).Value;

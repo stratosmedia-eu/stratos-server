@@ -38,6 +38,9 @@ public sealed class BrowseItemRow
     /// <summary>Gets or sets the year.</summary>
     public int? Year { get; set; }
 
+    /// <summary>Gets or sets the number of available files in the film.</summary>
+    public int MoviePartCount { get; set; }
+
     /// <summary>Gets or sets the duration in milliseconds.</summary>
     public long? DurationMs { get; set; }
 
@@ -142,6 +145,7 @@ public sealed class BrowseItemRow
             ParentId = ParentId,
             Year = Year,
             DurationMs = DurationMs,
+            MoviePartCount = MoviePartCount,
             IndexNumber = IndexNumber,
             IndexNumberEnd = IndexNumberEnd,
             ParentIndexNumber = ParentIndexNumber,

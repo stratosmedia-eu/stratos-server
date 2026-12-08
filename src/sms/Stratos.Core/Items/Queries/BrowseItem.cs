@@ -36,6 +36,9 @@ public sealed record BrowseItem
     /// <summary>Gets the year of release.</summary>
     public int? Year { get; init; }
 
+    /// <summary>Gets the number of available files of a movie, including its first file.</summary>
+    public int MoviePartCount { get; init; }
+
     /// <summary>Gets the duration in milliseconds.</summary>
     public long? DurationMs { get; init; }
 

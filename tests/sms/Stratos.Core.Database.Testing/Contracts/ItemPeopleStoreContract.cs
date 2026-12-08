@@ -39,8 +39,11 @@ public abstract class ItemPeopleStoreContract(TestDatabase database) : Repositor
         var replaced = await store.ListAsync(item.Id, Cancel);
 
         // Assert
-        stored.Should().Equal(people.OrderBy(person => person.Ordinal));
-        replaced.Should().ContainSingle().Which.Name.Should().Be("Lana Example");
+        stored.Select(person => person with { PersonId = null }).Should().Equal(people.OrderBy(person => person.Ordinal));
+        stored.Should().OnlyContain(person => person.PersonId != null && person.PersonId != Guid.Empty);
+        var director = replaced.Should().ContainSingle().Which;
+        director.Name.Should().Be("Lana Example");
+        director.PersonId.Should().Be(stored[2].PersonId);
         (await store.ListAsync(other.Id, Cancel)).Should().ContainSingle("another item's people are not touched");
     }
 
@@ -62,8 +65,14 @@ public abstract class ItemPeopleStoreContract(TestDatabase database) : Repositor
 
         // Assert
         stored.Should().Be(1);
-        (await store.ListAsync(first.Id, Cancel)).Should().ContainSingle().Which.Role.Should().Be("Role A");
-        (await store.ListAsync(second.Id, Cancel)).Should().ContainSingle().Which.Role.Should().Be("Role B");
+        var firstCredit = (await store.ListAsync(first.Id, Cancel)).Should().ContainSingle().Which;
+        var secondCredit = (await store.ListAsync(second.Id, Cancel)).Should().ContainSingle().Which;
+        firstCredit.Role.Should().Be("Role A");
+        secondCredit.Role.Should().Be("Role B");
+        firstCredit.PersonId.Should().NotBeNull().And.Be(secondCredit.PersonId);
+        var person = await (await GetAsync<IPersonStore>()).GetAsync(firstCredit.PersonId.GetValueOrDefault(), Cancel);
+        Assert.NotNull(person);
+        person.Name.Should().Be("Shared Actor");
     }
 
     /// <summary>Verifies that crew of any job come back with their job and department, and directors and writers keep their parts (VID-08.2b).</summary>
@@ -87,7 +96,8 @@ public abstract class ItemPeopleStoreContract(TestDatabase database) : Repositor
         var stored = await store.ListAsync(item.Id, Cancel);
 
         // Assert
-        stored.Should().Equal(people);
+        stored.Select(person => person with { PersonId = null }).Should().Equal(people);
+        stored.Should().OnlyContain(person => person.PersonId != null && person.PersonId != Guid.Empty);
     }
 
     /// <summary>Verifies that a person of another item is refused, and that deleting the item deletes its people.</summary>

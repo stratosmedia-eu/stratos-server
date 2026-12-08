@@ -105,24 +105,38 @@ internal sealed class MediaItemQueries(IDbConnectionFactory db) : IMediaItemQuer
             throw new ArgumentException("The page request is out of range. Validate or normalize it first.", nameof(page));
         }
 
-        var parameters = new { LibraryId = libraryId, ProfileId = profileId, Limit = page.PageSize, page.Offset };
+        var (items, total) = await ListByLibraryAsync(libraryId, profileId, page.Offset, page.PageSize, includeTotalCount: true, cancellationToken).ConfigureAwait(false);
+        return PagedResult.Create(items, page, total);
+    }
 
-        await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        if (await connection.ExecuteScalarAsync<bool>(new CommandDefinition(CollapseSql, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false))
+    /// <inheritdoc/>
+    public async Task<(IReadOnlyList<MediaItemSummaryDto> Items, int TotalCount)> ListByLibraryAsync(
+        Guid libraryId, Guid profileId, long offset, int limit, bool includeTotalCount, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        if (limit == 0 && !includeTotalCount)
         {
-            var entries = await connection.ExecuteScalarAsync<long>(new CommandDefinition(CountCollapsedSql, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
-            var language = await GetCollationAsync(connection, profileId, cancellationToken).ConfigureAwait(false);
-            var collapsed = await connection.QueryAsync<ItemSummaryRow>(new CommandDefinition(
-                WithCollation(ListCollapsedSql, language), parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
-            return PagedResult.Create<MediaItemSummaryDto>([.. collapsed.Select(row => row.ToSummaryDto())], page, checked((int)entries));
+            return ([], 0);
         }
 
-        var total = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-            "SELECT count(*) FROM media_items AS i" + ListByLibraryFilter, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        var parameters = new { LibraryId = libraryId, ProfileId = profileId, Limit = limit, Offset = offset };
+        await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var collapse = await connection.ExecuteScalarAsync<bool>(new CommandDefinition(CollapseSql, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        var total = includeTotalCount
+            ? await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                collapse ? CountCollapsedSql : "SELECT count(*) FROM media_items AS i" + ListByLibraryFilter,
+                parameters, cancellationToken: cancellationToken)).ConfigureAwait(false)
+            : 0;
+        if (limit == 0)
+        {
+            return ([], checked((int)total));
+        }
+
         var collation = await GetCollationAsync(connection, profileId, cancellationToken).ConfigureAwait(false);
         var rows = await connection.QueryAsync<ItemSummaryRow>(new CommandDefinition(
-            WithCollation(ListByLibrarySql, collation), parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return PagedResult.Create<MediaItemSummaryDto>([.. rows.Select(row => row.ToSummaryDto())], page, checked((int)total));
+            WithCollation(collapse ? ListCollapsedSql : ListByLibrarySql, collation), parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        return ([.. rows.Select(row => row.ToSummaryDto())], checked((int)total));
     }
 
     /// <inheritdoc/>

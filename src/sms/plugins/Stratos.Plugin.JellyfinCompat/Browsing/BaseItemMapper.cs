@@ -5,6 +5,7 @@ using System.Globalization;
 using Stratos.Core.Items.Images;
 using Stratos.Core.Items.Queries;
 using Stratos.Core.Items.Texts;
+using Stratos.Core.People;
 using Stratos.Plugin.JellyfinCompat.Model;
 using Stratos.Core.Subtitles;
 using Stratos.Sdk;
@@ -17,8 +18,7 @@ namespace Stratos.Plugin.JellyfinCompat.Browsing;
 
 /// <summary>
 /// Turns Stratos read models into the items Jellyfin clients read (JFC-R4). Identifiers are the item's own UUIDs
-/// (written without dashes by the JSON options), durations are ticks of 100 ns, and what Stratos does not hold
-/// yet (people) is empty or absent.
+/// (written without dashes by the JSON options). Durations are ticks of 100 ns.
 /// </summary>
 /// <param name="serverId">The server's id, written the way Jellyfin does.</param>
 internal sealed class BaseItemMapper(string serverId)
@@ -40,33 +40,35 @@ internal sealed class BaseItemMapper(string serverId)
 
     /// <summary>The Jellyfin item type of a Stratos kind.</summary>
     /// <param name="kind">The kind.</param>
-    /// <returns>"Movie", "Series", "Season", "Episode", or "Video" for anything else.</returns>
+    /// <returns>The compatible item type.</returns>
     public static string TypeOf(ItemKind kind) =>
         kind == ItemKind.Movie ? "Movie"
         : kind == ItemKind.Series ? "Series"
         : kind == ItemKind.Season ? "Season"
         : kind == ItemKind.Episode ? "Episode"
+        : kind == ItemKind.Album ? "MusicAlbum"
+        : kind == ItemKind.Track ? "Audio"
         : "Video";
 
     /// <summary>Maps the people of an item to Jellyfin's <c>People</c> list.</summary>
     /// <param name="people">The stored people.</param>
-    /// <returns>One entry per person; the identifier is made from the person's id at the metadata source, or from the item and place.</returns>
-    public static IReadOnlyList<BaseItemPersonDto> MapPeople(IReadOnlyList<Stratos.Core.People.ItemPerson> people)
+    /// <returns>One entry per cast member, using the same stored person UUID as the person page.</returns>
+    public static IReadOnlyList<BaseItemPersonDto> MapPeople(IReadOnlyList<ItemPerson> people)
     {
         ArgumentNullException.ThrowIfNull(people);
         // Jellyfin's People field has always been actors, directors and writers; other crew stay out of it.
-        return [.. people.Where(person => person.Kind != PersonKind.Crew).Select(person => new BaseItemPersonDto(
+        return [.. people.Where(person => person.Kind != PersonKind.Crew && person.PersonId.HasValue).Select(person => new BaseItemPersonDto(
             person.Name,
-            PersonId(person),
+            person.PersonId.GetValueOrDefault(),
             person.Role,
             person.Kind switch { PersonKind.Director => "Director", PersonKind.Writer => "Writer", _ => "Actor" }))];
     }
 
-    private static Guid PersonId(Stratos.Core.People.ItemPerson person)
-    {
-        var key = person.SourceId is { } source ? $"person:{source}" : $"item:{person.ItemId:N}:{person.Ordinal}";
-        return new Guid(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
-    }
+    /// <summary>Maps a visible person for the person list or item detail.</summary>
+    /// <param name="person">The visible person.</param>
+    /// <returns>The Jellyfin Person item.</returns>
+    public BaseItemDto MapPerson(PersonSearchHit person) =>
+        new(person.Id, person.Name, serverId, "Person") { SortName = person.Name };
 
     /// <summary>Maps an ancestor; albums in a track's chain are Jellyfin music folders.</summary>
     /// <param name="item">The ancestor.</param>
@@ -155,12 +157,13 @@ internal sealed class BaseItemMapper(string serverId)
     /// <param name="withSources">Whether to include the playable files although <paramref name="detail"/> is not set (the client asked for them in <c>Fields</c>).</param>
     /// <param name="images">The images of the item and of its series, or <c>null</c> for none.</param>
     /// <param name="texts">The stored texts of the page's items by item id (CAPI-11), or <c>null</c> when the client did not ask for them.</param>
+    /// <param name="withOriginalTitle">Whether the client requested the original title on a list.</param>
     /// <returns>The item.</returns>
-    public BaseItemDto Map(BrowseItem item, bool detail = false, bool withSources = false, ItemImages? images = null, IReadOnlyDictionary<Guid, ItemTexts>? texts = null)
+    public BaseItemDto Map(BrowseItem item, bool detail = false, bool withSources = false, ItemImages? images = null, IReadOnlyDictionary<Guid, ItemTexts>? texts = null, bool withOriginalTitle = false)
     {
         ArgumentNullException.ThrowIfNull(item);
-        var isFolder = item.Kind == ItemKind.Series || item.Kind == ItemKind.Season;
-        var isPlayable = item.Kind == ItemKind.Movie || item.Kind == ItemKind.Episode;
+        var isFolder = item.Kind == ItemKind.Series || item.Kind == ItemKind.Season || item.Kind == ItemKind.Album;
+        var isPlayable = item.Kind == ItemKind.Movie || item.Kind == ItemKind.Episode || item.Kind == ItemKind.MoviePart;
         var id = item.Id.ToString("N", CultureInfo.InvariantCulture);
         var streams = item.Streams.Select(MapStream).ToArray();
         var text = texts?.GetValueOrDefault(item.Id);
@@ -168,12 +171,13 @@ internal sealed class BaseItemMapper(string serverId)
 
         return new BaseItemDto(item.Id, item.Title, serverId, TypeOf(item.Kind))
         {
-            MediaType = isPlayable ? "Video" : "Unknown",
+            MediaType = isPlayable ? "Video" : item.Kind == ItemKind.Track ? "Audio" : "Unknown",
             SortName = item.SortTitle,
             IsFolder = isFolder,
             ParentId = item.ParentId ?? item.LibraryId,
             DisplayPreferencesId = isFolder ? id : null,
             ChildCount = item.ChildCount,
+            PartCount = item.MoviePartCount > 1 ? item.MoviePartCount : null,
             RunTimeTicks = item.DurationMs is { } duration ? ToTicks(duration) : null,
             ProductionYear = item.Year,
             IndexNumber = item.IndexNumber,
@@ -185,6 +189,7 @@ internal sealed class BaseItemMapper(string serverId)
             SeasonName = item.SeasonTitle,
             DateCreated = item.DateAdded,
             OfficialRating = item.Certification,
+            OriginalTitle = detail || withOriginalTitle ? text?.OriginalTitle : null,
             Overview = text?.Overview,
             Taglines = string.IsNullOrEmpty(text?.Tagline) ? null : [text.Tagline],
             CommunityRating = text?.CommunityRating is { } rating ? (float)rating : null,

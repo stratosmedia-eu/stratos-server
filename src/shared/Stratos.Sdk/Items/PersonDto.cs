@@ -17,4 +17,8 @@ namespace Stratos.Sdk.Items;
 /// The path of the person's picture, such as <c>/api/v1/items/{id}/people/3/image</c>; the server fetches and caches it.
 /// Omitted when the person has no picture. Accepts the image query of the item images (<c>maxWidth</c>, <c>maxHeight</c>, <c>quality</c>).
 /// </param>
-public sealed record PersonDto(string Name, PersonKind Kind, int Order, string? Role = null, string? ImageUrl = null, string? Job = null, string? Department = null);
+public sealed record PersonDto(string Name, PersonKind Kind, int Order, string? Role = null, string? ImageUrl = null, string? Job = null, string? Department = null)
+{
+    /// <summary>Gets the server's person identifier for the person page and filmography. Omitted when the credit has no person record.</summary>
+    public Guid? Id { get; init; }
+}

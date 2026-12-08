@@ -25,6 +25,17 @@ public interface ICollectionQueries
     /// <exception cref="ArgumentException">Thrown when <paramref name="page"/> is out of range.</exception>
     Task<PagedResult<CollectionDto>> ListAsync(Guid profileId, bool isServerAdmin, PageRequest page, CancellationToken cancellationToken = default);
 
+    /// <summary>Lists a slice of the collections the profile sees, by sort name.</summary>
+    /// <param name="profileId">The asking profile.</param>
+    /// <param name="isServerAdmin">Whether the profile manages the server.</param>
+    /// <param name="offset">The number of collections to skip.</param>
+    /// <param name="limit">The maximum number to return.</param>
+    /// <param name="includeTotalCount">Whether to count every matching collection.</param>
+    /// <param name="cancellationToken">Token to cancel the query.</param>
+    /// <returns>The visible slice and the total, or zero when the count is omitted.</returns>
+    Task<(IReadOnlyList<CollectionDto> Items, int TotalCount)> ListAsync(
+        Guid profileId, bool isServerAdmin, long offset, int limit, bool includeTotalCount, CancellationToken cancellationToken = default);
+
     /// <summary>Gets one collection as the profile sees it.</summary>
     /// <param name="id">The collection.</param>
     /// <param name="profileId">The profile.</param>

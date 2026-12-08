@@ -28,7 +28,7 @@ namespace Stratos.Plugin.JellyfinCompat.Tests;
 public sealed partial class RouteCoverageTests
 {
     /// <summary>The number of finished routes. It only ever goes up: raise it with every route that is done.</summary>
-    private const int ImplementedRouteFloor = 73;
+    private const int ImplementedRouteFloor = 76;
     private const string TrickplayInfoExtension = "/Videos/{itemId}/Trickplay";
 
     private const string UpdateVariable = "STRATOS_UPDATE_COMPAT_ROUTES";
@@ -134,6 +134,7 @@ public sealed partial class RouteCoverageTests
         new JellyfinCompatPlugin().ConfigureServices(builder.Services, builder.Configuration.GetSection("Plugins:jellyfin_compat"));
         builder.Services.AddSingleton(Substitute.For<IServerDescription>());
         builder.Services.AddSingleton(Substitute.For<IItemBrowseQueries>());
+        builder.Services.AddSingleton(Substitute.For<Stratos.Core.People.IPersonStore>());
         builder.Services.AddSingleton(Substitute.For<Stratos.Core.Trickplay.ITrickplayReader>());
         builder.Services.AddSingleton(Substitute.For<IItemImageStore>());
         builder.Services.AddSingleton(Substitute.For<IImageService>());

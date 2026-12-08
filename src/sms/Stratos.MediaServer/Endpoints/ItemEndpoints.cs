@@ -12,7 +12,9 @@ using Stratos.Core.Items.Images;
 using Stratos.Core.Items.Queries;
 using Stratos.Core.Items.Texts;
 using Stratos.Core.Watchlist.Commands;
+using Stratos.Core.Music;
 using Stratos.Core.People;
+using Stratos.Core.Playback;
 using Stratos.Core.ProfileRatings;
 using Stratos.Core.Libraries;
 using Stratos.Core.Scanning;
@@ -39,7 +41,7 @@ internal static partial class ItemEndpoints
 
     internal static readonly ItemKind[] LatestKinds = [ItemKind.Movie, ItemKind.Episode];
 
-    private static readonly ItemKind[] _searchKinds = [ItemKind.Movie, ItemKind.Series, ItemKind.Episode];
+    private static readonly ItemKind[] _searchKinds = [ItemKind.Movie, ItemKind.Series, ItemKind.Episode, ItemKind.Person];
 
     /// <summary>Maps the item and search endpoints below <paramref name="api"/>.</summary>
     /// <param name="api">The <c>/api/v1</c> group.</param>
@@ -54,7 +56,10 @@ internal static partial class ItemEndpoints
             .WithDescription(
                 "Query: parentId (a library: its top-level items; an item: its children; none: the top-level items of every library the profile may see), "
                 + "(parentId with a library's id is the library filter), recursive (true: everything below the parent), type (item kinds, comma separated: movie, series, season, episode), tag (a folder tag such as Korean: only items below a grouping folder of that name, any case), "
-                + "isPlayed (true or false: the profile's played state), genre (comma separated, any one of them, any case), year, year.gte, year.lte (whole years), inWatchlist (true or false: the profile's list), "
+                + "isPlayed (true or false: the profile's played state), genre (comma separated, any one of them, any case), studio (comma separated, any one of them, any case), personId (a credited person), year, year.gte, year.lte (whole years), inWatchlist (true or false: the profile's list), "
+                + "officialRating (comma-separated stored certification labels, any one of them, any case), artistId (a credited music artist), "
+                + "providerId (comma-separated provider.identifier or provider=identifier pairs, any one of them), "
+                + "nameStartsWith (literal folded sort-title prefix, # for names outside A–Z), nameLessThan (exclusive folded upper bound), "
                 + "sort (title, dateAdded, year, releaseDate, indexNumber, lastPlayed, playCount, communityRating, duration, random; default title), order (asc or desc), page, pageSize (up to 100). Release date uses the premiere date or January 1 of the release year. Play count counts finished plays of the profile. A value that is not understood is a 400 naming the field.")
             .Produces<PagedResult<MediaItemSummaryDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -67,6 +72,7 @@ internal static partial class ItemEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
+        api.MapItemStudios();
         api.MapGet("/genres", ListGenresAsync)
             .WithTags("Items")
             .RequireAuthorization(AuthPolicies.Viewer)
@@ -114,6 +120,7 @@ internal static partial class ItemEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        items.MapItemSimilar();
         items.MapItemSegments();
 
         items.MapPost("/{id:guid}/refresh", RefreshAsync)
@@ -128,10 +135,10 @@ internal static partial class ItemEndpoints
         api.MapGet("/search", SearchAsync)
             .WithTags("Items")
             .RequireAuthorization(AuthPolicies.Viewer)
-            .WithSummary("Search items by title")
+            .WithSummary("Search titles and people")
             .WithDescription(
-                "q is a part of a title, in any case. Query: q (required), type (item kinds, comma separated; default movie, series, episode), tag (a folder tag), "
-                + "page, pageSize (up to 100). Ordered by title.")
+                "q matches titles or credited people, ignoring case. Query: q (required), type (comma-separated kinds, default movie, series, episode, person), "
+                + "tag (restricts results to media items under a folder tag), page, pageSize (up to 100). Media items by title, then people by name.")
             .Produces<PagedResult<MediaItemSummaryDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
@@ -219,6 +226,7 @@ internal static partial class ItemEndpoints
         IItemImageStore images,
         IItemFacetQueries facets,
         WatchlistHandler watchlist,
+        [FromServices] IMusicCatalogQueries? music,
         CancellationToken cancellationToken,
         Guid? parentId = null,
         bool recursive = false,
@@ -228,10 +236,17 @@ internal static partial class ItemEndpoints
         string? tag = null,
         string? isPlayed = null,
         string? genre = null,
+        string? studio = null,
+        Guid? personId = null,
+        string? officialRating = null,
+        Guid? artistId = null,
+        string? providerId = null,
         string? year = null,
         [FromQuery(Name = "year.gte")] string? yearGte = null,
         [FromQuery(Name = "year.lte")] string? yearLte = null,
         string? inWatchlist = null,
+        string? nameStartsWith = null,
+        string? nameLessThan = null,
         int page = PageRequest.FirstPage,
         int pageSize = PageRequest.DefaultPageSize)
     {
@@ -242,6 +257,16 @@ internal static partial class ItemEndpoints
         var sortKey = ParseSort(sort, order, errors);
         var played = ParseBool(isPlayed, "isPlayed", errors);
         var listed = ParseBool(inWatchlist, "inWatchlist", errors);
+        if (!BrowseNameFilter.IsValid(nameStartsWith))
+        {
+            errors["nameStartsWith"] = ["nameStartsWith must fit a sort title and contain no control characters."];
+        }
+
+        if (!BrowseNameFilter.IsValid(nameLessThan))
+        {
+            errors["nameLessThan"] = ["nameLessThan must fit a sort title and contain no control characters."];
+        }
+
         var exactYear = ParseYear(year, "year", errors);
         var yearFrom = ParseYear(yearGte, "year.gte", errors);
         var yearTo = ParseYear(yearLte, "year.lte", errors);
@@ -261,6 +286,30 @@ internal static partial class ItemEndpoints
             errors["genre"] = ["genre needs at least one genre name."];
         }
 
+        var studios = (studio ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (studio is not null && studios.Length == 0)
+        {
+            errors["studio"] = ["studio needs at least one studio name."];
+        }
+
+        var ratings = (officialRating ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (officialRating is not null && (ratings.Length == 0 || ratings.Any(rating => rating.Length > ContentRating.MaxCertificationLength || rating.Any(char.IsControl))))
+        {
+            errors["officialRating"] = ["officialRating needs certification labels of up to 32 characters without control characters."];
+        }
+
+        var providerIds = (providerId ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(BrowseProviderId.Parse).ToArray();
+        if (providerId is not null && (providerIds.Length == 0 || providerIds.Any(pair => pair is null)))
+        {
+            errors["providerId"] = ["providerId needs provider-qualified identifiers such as tmdb.123."];
+        }
+
+        if (artistId == Guid.Empty)
+        {
+            errors["artistId"] = ["artistId needs a music artist identifier."];
+        }
+
         if (errors.Count > 0)
         {
             return ProblemResult.Validation(errors);
@@ -271,9 +320,36 @@ internal static partial class ItemEndpoints
             return ProblemResult.From(AuthErrors.InvalidToken);
         }
 
-        var result = await queries.QueryAsync(
-            new BrowseQuery { ProfileId = profileId, ParentId = parentId, Recursive = recursive, Kinds = kinds, Tag = tag, Played = played, Genres = genres, YearFrom = exactYear ?? yearFrom, YearTo = exactYear ?? yearTo, InWatchlist = listed, Sort = [sortKey], StartIndex = (int)request.Offset, Limit = request.PageSize },
-            cancellationToken);
+        IReadOnlyList<Guid> artistItems = artistId is { } artist && music is not null
+            ? await music.FindItemIdsByArtistsAsync(profileId, [artist], cancellationToken)
+            : [];
+        if (artistId is not null && artistItems.Count == 0)
+        {
+            return Results.Ok(PagedResult.Create<MediaItemSummaryDto>([], request, 0));
+        }
+
+        var result = await queries.QueryAsync(new BrowseQuery
+        {
+            ProfileId = profileId,
+            ParentId = parentId,
+            Recursive = recursive,
+            Kinds = kinds,
+            Ids = artistItems,
+            Tag = tag,
+            Played = played,
+            Genres = genres,
+            Studios = studios,
+            PersonIds = personId is { } person ? [person] : [],
+            OfficialRatings = ratings,
+            ProviderIds = [.. providerIds.OfType<BrowseProviderId>()],
+            YearFrom = exactYear ?? yearFrom,
+            YearTo = exactYear ?? yearTo,
+            InWatchlist = listed,
+            NameFilter = new BrowseNameFilter(nameStartsWith, nameLessThan),
+            Sort = [sortKey],
+            StartIndex = (int)request.Offset,
+            Limit = request.PageSize,
+        }, cancellationToken);
         return Results.Ok(PagedResult.Create(await ToSummariesAsync(result.Items, images, cancellationToken, await WatchedAsync(watchlist, user, result.Items.Select(item => item.Id).ToArray(), cancellationToken), facets: facets, profileId: profileId), request, result.TotalCount));
     }
 
@@ -332,6 +408,7 @@ internal static partial class ItemEndpoints
 
         var summary = (await ToSummariesAsync([item], images, cancellationToken, await WatchedAsync(watchlist, user, [item.Id], cancellationToken)))[0];
         var text = await texts.GetAsync(id, cancellationToken);
+        var timeline = item.Kind == ItemKind.Movie ? await MovieTimeline.LoadAsync(queries, item, profileId, cancellationToken) : null;
         return Results.Ok(new MediaItemDetailDto
         {
             Id = summary.Id,
@@ -344,7 +421,8 @@ internal static partial class ItemEndpoints
             ExternalIds = summary.ExternalIds,
             ParentId = summary.ParentId,
             Year = summary.Year,
-            DurationMs = summary.DurationMs,
+            DurationMs = timeline is null ? summary.DurationMs : timeline.DurationMs,
+            Parts = timeline is null ? [] : [.. timeline.Parts.Select(part => new MediaPartDto(part.Id, part.DurationMs))],
             SeriesId = summary.SeriesId,
             SeriesTitle = summary.SeriesTitle,
             Tags = summary.Tags,
@@ -373,6 +451,7 @@ internal static partial class ItemEndpoints
         IItemImageStore images,
         IItemFacetQueries facets,
         WatchlistHandler watchlist,
+        IPersonStore people,
         CancellationToken cancellationToken,
         string? q = null,
         string? type = null,
@@ -399,10 +478,37 @@ internal static partial class ItemEndpoints
             return ProblemResult.From(AuthErrors.InvalidToken);
         }
 
-        var result = await queries.QueryAsync(
-            new BrowseQuery { ProfileId = profileId, Recursive = true, Kinds = kinds, SearchTerm = q, Tag = tag, Sort = [new BrowseSort(BrowseSortField.Title)], StartIndex = (int)request.Offset, Limit = request.PageSize },
-            cancellationToken);
-        return Results.Ok(PagedResult.Create(await ToSummariesAsync(result.Items, images, cancellationToken, await WatchedAsync(watchlist, user, result.Items.Select(item => item.Id).ToArray(), cancellationToken), facets: facets, profileId: profileId), request, result.TotalCount));
+        var wantsPeople = kinds.Contains(ItemKind.Person);
+        var mediaKinds = kinds.Where(kind => kind != ItemKind.Person).ToArray();
+        var offset = (int)request.Offset;
+        var media = wantsPeople && mediaKinds.Length == 0
+            ? new BrowsePage([], 0)
+            : await queries.QueryAsync(new BrowseQuery
+            {
+                ProfileId = profileId,
+                Recursive = true,
+                Kinds = mediaKinds,
+                SearchTerm = q,
+                SearchCreditNames = wantsPeople,
+                Tag = tag,
+                Sort = [new BrowseSort(BrowseSortField.Title)],
+                StartIndex = offset,
+                Limit = request.PageSize,
+            }, cancellationToken);
+        var summaries = await ToSummariesAsync(media.Items, images, cancellationToken,
+            await WatchedAsync(watchlist, user, media.Items.Select(item => item.Id).ToArray(), cancellationToken),
+            facets: facets, profileId: profileId);
+
+        if (!wantsPeople || !string.IsNullOrWhiteSpace(tag))
+        {
+            return Results.Ok(PagedResult.Create(summaries, request, media.TotalCount));
+        }
+
+        var personOffset = Math.Max(0, offset - media.TotalCount);
+        var (matches, total) = await people.SearchAsync(profileId, q, personOffset, request.PageSize - summaries.Count,
+            cancellationToken: cancellationToken);
+        return Results.Ok(PagedResult.Create<MediaItemSummaryDto>([.. summaries, .. matches.Select(PersonSummary)], request,
+            checked(media.TotalCount + total)));
     }
 
     private static void CheckPage(PageRequest request, Dictionary<string, string[]> errors)
@@ -445,7 +551,12 @@ internal static partial class ItemEndpoints
         return null;
     }
 
-    private static ItemKind[] ParseKinds(string? type, ItemKind[] fallback, Dictionary<string, string[]> errors)
+    /// <summary>Parses comma-separated item kinds and records an error for an invalid kind.</summary>
+    /// <param name="type">The requested item kinds.</param>
+    /// <param name="fallback">The kinds when no filter is supplied.</param>
+    /// <param name="errors">The validation errors.</param>
+    /// <returns>The requested kinds or the fallback.</returns>
+    internal static ItemKind[] ParseKinds(string? type, ItemKind[] fallback, Dictionary<string, string[]> errors)
     {
         if (string.IsNullOrWhiteSpace(type))
         {
@@ -594,6 +705,19 @@ internal static partial class ItemEndpoints
         TryReadProfile(user, out var profileId)
             ? (await ratings.RemoveAsync(profileId, id, cancellationToken)).ToHttpResult()
             : ProblemResult.From(AuthErrors.InvalidToken);
+
+    private static MediaItemSummaryDto PersonSummary(PersonSearchHit person) => new()
+    {
+        Id = person.Id,
+        Kind = ItemKind.Person,
+        Title = person.Name,
+        LibraryId = person.LibraryId,
+        MediaType = person.MediaType,
+        DateAdded = person.DateAdded,
+        Images = person.HasPortrait
+            ? [new ImageInfoDto(ImageType.Primary, PeopleEndpoints.PortraitPath(person.ItemId, person.Ordinal), string.Empty, 0, 0)]
+            : [],
+    };
 
     private static bool TryReadProfile(ClaimsPrincipal user, out Guid profileId) =>
         Guid.TryParse(user.FindFirstValue(StratosClaims.Profile), out profileId);

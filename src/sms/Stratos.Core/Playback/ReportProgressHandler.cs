@@ -4,6 +4,8 @@
 using Stratos.Core.Access;
 using Stratos.Core.Events;
 using Stratos.Core.Items;
+using Stratos.Core.Items.Queries;
+using Stratos.Sdk;
 using Stratos.Core.Results;
 using Stratos.Sdk.Progress;
 
@@ -21,6 +23,7 @@ namespace Stratos.Core.Playback;
 /// <param name="events">Tells the profile's other devices.</param>
 /// <param name="options">The played and resume thresholds.</param>
 /// <param name="time">The clock.</param>
+/// <param name="browse">Reads the visible film and its playable files.</param>
 /// <remarks>
 /// <para>
 /// <b>Rules.</b> At or beyond <see cref="ProgressOptions.PlayedAfterPercent"/> of the duration the item is played and its
@@ -38,7 +41,8 @@ public sealed class ReportProgressHandler(
     PlayActivityRecorder activity,
     IEventPublisher events,
     ProgressOptions options,
-    TimeProvider time)
+    TimeProvider time,
+    IItemBrowseQueries browse)
 {
     /// <summary>Handles one report.</summary>
     /// <param name="profileId">The profile that is playing.</param>
@@ -64,27 +68,51 @@ public sealed class ReportProgressHandler(
             return MediaItemErrors.NotFound(report.ItemId);
         }
 
+        var timeline = (item.Kind == ItemKind.Movie || item.Kind == ItemKind.MoviePart)
+            && await browse.GetAsync(item.Id, profileId, cancellationToken).ConfigureAwait(false) is { } visible
+            ? await MovieTimeline.LoadAsync(browse, visible, profileId, cancellationToken).ConfigureAwait(false)
+            : null;
+        var ownerId = item.Id;
+        var positionMs = report.PositionMs;
+        var durationMs = item.DurationMs;
+        if (item.Kind == ItemKind.MoviePart)
+        {
+            // A file-relative report cannot be placed until the earlier files have been probed.
+            if (timeline?.OffsetOf(item.Id) is not { } offset || positionMs > long.MaxValue - offset)
+            {
+                return PlaybackStateErrors.PositionInvalid;
+            }
+
+            ownerId = timeline.FilmId;
+            positionMs += offset;
+        }
+
+        if (timeline is not null)
+        {
+            durationMs = timeline.DurationMs;
+        }
+
         var now = time.GetUtcNow();
-        var played = item.DurationMs is > 0 and var duration && report.PositionMs * 100 >= duration * options.EffectivePlayedAfterPercent;
-        var resumable = !played && report.PositionMs >= options.MinResumeMs;
+        var played = durationMs is > 0 and var duration && (decimal)positionMs * 100 >= (decimal)duration * options.EffectivePlayedAfterPercent;
+        var resumable = !played && positionMs >= options.MinResumeMs;
 
         // Writing less than the report says is the point (PROG-01.4); what ends or pauses playback is never dropped.
-        if (gate.TryWrite(profileId, item.Id, mustWrite: played || report.IsPaused))
+        if (gate.TryWrite(profileId, ownerId, mustWrite: played || report.IsPaused))
         {
             if (played)
             {
-                await states.CompleteAsync(profileId, item.Id, now, cancellationToken).ConfigureAwait(false);
+                await states.CompleteAsync(profileId, ownerId, now, cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                var current = await states.GetAsync(profileId, item.Id, cancellationToken).ConfigureAwait(false);
-                var next = PlaybackState.Create(profileId, item.Id, resumable ? report.PositionMs : 0, !resumable && current?.IsPlayed == true, now).Value;
+                var current = await states.GetAsync(profileId, ownerId, cancellationToken).ConfigureAwait(false);
+                var next = PlaybackState.Create(profileId, ownerId, resumable ? positionMs : 0, !resumable && current?.IsPlayed == true, now).Value;
                 await states.SaveAsync(next, cancellationToken).ConfigureAwait(false);
             }
         }
 
-        await activity.RecordAsync(profileId, item.Id, report.PositionMs, report.IsPaused, cancellationToken).ConfigureAwait(false);
-        await events.PublishAsync(new ProgressReported(profileId, item.Id, report.PositionMs, report.IsPaused, now), cancellationToken).ConfigureAwait(false);
+        await activity.RecordAsync(profileId, ownerId, positionMs, report.IsPaused, cancellationToken).ConfigureAwait(false);
+        await events.PublishAsync(new ProgressReported(profileId, ownerId, positionMs, report.IsPaused, now), cancellationToken).ConfigureAwait(false);
         return Result.Success();
     }
 

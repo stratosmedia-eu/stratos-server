@@ -18,10 +18,13 @@ internal sealed class ItemPeopleStore(IDbConnectionFactory db) : IItemPeopleStor
     {
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
         var rows = await connection.QueryAsync<Row>(new CommandDefinition(
-            "SELECT c.media_item_id AS ItemId, c.position AS Ordinal, c.kind AS CreditKind, c.job AS Job, p.name AS Name, c.character AS Role, (p.external_ids ->> 'tmdb')::bigint AS SourceId, p.portrait_url AS ImageUrl, c.department AS Department FROM credits AS c JOIN people AS p ON p.id = c.person_id WHERE c.media_item_id = @ItemId ORDER BY c.position",
+            "SELECT c.media_item_id AS ItemId, c.position AS Ordinal, c.kind AS CreditKind, c.job AS Job, p.id AS PersonId, p.name AS Name, c.character AS Role, (p.external_ids ->> 'tmdb')::bigint AS SourceId, p.portrait_url AS ImageUrl, c.department AS Department FROM credits AS c JOIN people AS p ON p.id = c.person_id WHERE c.media_item_id = @ItemId ORDER BY c.position",
             new { ItemId = itemId },
             cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return [.. rows.Select(row => new ItemPerson(row.ItemId, row.Ordinal, PersonJobs.KindOf(row.CreditKind, row.Job), row.Name, row.Role, row.SourceId, row.ImageUrl, row.Job, row.Department))];
+        return [.. rows.Select(row => new ItemPerson(row.ItemId, row.Ordinal, PersonJobs.KindOf(row.CreditKind, row.Job), row.Name, row.Role, row.SourceId, row.ImageUrl, row.Job, row.Department)
+        {
+            PersonId = row.PersonId,
+        })];
     }
 
     /// <inheritdoc/>
@@ -95,6 +98,8 @@ internal sealed class ItemPeopleStore(IDbConnectionFactory db) : IItemPeopleStor
     private sealed class Row
     {
         public Guid ItemId { get; set; }
+
+        public Guid PersonId { get; set; }
 
         public int Ordinal { get; set; }
 

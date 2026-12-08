@@ -8,7 +8,7 @@ namespace Stratos.Core.Music;
 /// <summary>
 /// The narrow read-only view of the music catalog that other server code (the Jellyfin-compatible API, JFC-03d) may use.
 /// The music plugin implements it; the caller depends on this interface only, never on the plugin (plugins reference no
-/// other plugin). Every read takes the music libraries the profile may see and returns nothing outside them (D-13).
+/// other plugin). Reads return nothing outside the music libraries the profile may see (D-13).
 /// </summary>
 public interface IMusicCatalogQueries
 {
@@ -37,6 +37,13 @@ public interface IMusicCatalogQueries
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>The album, or <c>null</c> when there is none the profile may see.</returns>
     Task<AlbumDetailDto?> GetAlbumAsync(Guid albumId, IReadOnlyCollection<Guid> libraryIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Finds visible albums and tracks that credit at least one artist.</summary>
+    /// <param name="profileId">The asking profile.</param>
+    /// <param name="artistIds">The stored artist identifiers.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>The matching item identifiers, without duplicates.</returns>
+    Task<IReadOnlyList<Guid>> FindItemIdsByArtistsAsync(Guid profileId, IReadOnlyCollection<Guid> artistIds, CancellationToken cancellationToken = default);
 
     /// <summary>Gets tracks by ID, in the order asked; tracks that are gone or not visible are left out.</summary>
     /// <param name="trackIds">The tracks, in order; repeats are kept.</param>

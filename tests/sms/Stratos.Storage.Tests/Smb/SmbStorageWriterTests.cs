@@ -92,9 +92,10 @@ public sealed class SmbStorageWriterTests(SambaFixture samba) : StorageWriterCon
     {
         // Arrange
         var cancel = TestContext.Current.CancellationToken;
-        var root = GetWritableRoot();
+        // Disconnect only the clients of this test's share. The quiet watcher uses the shared scratch service.
+        var root = samba.GetRoot(SambaFixture.ReconnectShare, samba.GetCredentials());
         (await Writer.WriteFileAsync(root, $"{Folder}/One.srt", "1"u8.ToArray(), cancellationToken: cancel)).IsSuccess.Should().BeTrue();
-        await samba.CloseConnectionsAsync("scratch", cancel);
+        await samba.CloseConnectionsAsync(SambaFixture.ReconnectShare, cancel);
 
         // Act
         var result = await Writer.WriteFileAsync(root, $"{Folder}/Two.srt", "2"u8.ToArray(), cancellationToken: cancel);

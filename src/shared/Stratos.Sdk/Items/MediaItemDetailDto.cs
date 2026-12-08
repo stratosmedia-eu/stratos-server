@@ -46,6 +46,9 @@ public sealed record MediaItemDetailDto : MediaItemSummaryDto
     /// <summary>The cast and crew: actors in billing order, then directors and writers. Empty until the metadata provider has found them (VID-07).</summary>
     public IReadOnlyList<PersonDto> People { get; init => field = value ?? []; } = [];
 
+    /// <summary>The playable files of a stacked film, in playing order. Empty for a single file.</summary>
+    public IReadOnlyList<MediaPartDto> Parts { get; init => field = value ?? []; } = [];
+
     /// <summary>The video, audio, and subtitle streams of the file. Empty for items without a file.</summary>
     public IReadOnlyList<MediaStreamDto> Streams { get; init => field = value ?? []; } = [];
 

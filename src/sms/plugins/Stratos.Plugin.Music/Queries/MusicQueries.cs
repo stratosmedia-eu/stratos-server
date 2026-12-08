@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) Stratos Contributors. See LICENSE in the project root.
 
-using System.Globalization;
 using Dapper;
 using Stratos.Core.Database;
 using Stratos.Core.Items;
+using Stratos.Core.Libraries.Queries;
 using Stratos.Core.Music;
 using Stratos.Sdk.Items;
 using Stratos.Sdk.Music;
+using Stratos.Sdk;
+using System.Globalization;
 
 namespace Stratos.Plugin.Music.Queries;
 
 /// <summary>The music API's reads on either database: shared Dapper calls, statements from <see cref="MusicQuerySql"/>.</summary>
 /// <param name="db">Opens connections.</param>
 /// <param name="sql">The statements in the active provider's dialect.</param>
-internal sealed class MusicQueries(IDbConnectionFactory db, MusicQuerySql sql) : IMusicQueries, IMusicCatalogQueries
+/// <param name="libraries">Reads the libraries a profile may see.</param>
+internal sealed class MusicQueries(IDbConnectionFactory db, MusicQuerySql sql, ILibraryQueries libraries) : IMusicQueries, IMusicCatalogQueries
 {
     /// <inheritdoc/>
     public async Task<(IReadOnlyList<ArtistDto> Items, int Total)> ListArtistsAsync(ArtistQuery query, CancellationToken cancellationToken = default)
@@ -107,6 +110,23 @@ internal sealed class MusicQueries(IDbConnectionFactory db, MusicQuerySql sql) :
             sql.SelectAlbumTracks, new { Id = albumId, LibraryIds = ids }, cancellationToken: cancellationToken)).ConfigureAwait(false)).ToArray();
         var tracks = await ToTracksAsync(connection, trackRows, cancellationToken).ConfigureAwait(false);
         return new AlbumDetailDto(album, [.. discs.Select(disc => new DiscDto(disc.Number, disc.Subtitle))], tracks);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<Guid>> FindItemIdsByArtistsAsync(Guid profileId, IReadOnlyCollection<Guid> artistIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(artistIds);
+        var visible = await libraries.ListVisibleAsync(profileId, cancellationToken).ConfigureAwait(false);
+        var libraryIds = visible.Where(library => library.MediaType == MediaType.Music).Select(library => library.Id).ToArray();
+        if (artistIds.Count == 0 || libraryIds.Length == 0)
+        {
+            return [];
+        }
+
+        await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var ids = await connection.QueryAsync<Guid>(new CommandDefinition(sql.SelectItemIdsByArtists,
+            new { LibraryIds = sql.IdList(libraryIds), ArtistIds = sql.IdList(artistIds) }, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        return [.. ids];
     }
 
     /// <inheritdoc/>

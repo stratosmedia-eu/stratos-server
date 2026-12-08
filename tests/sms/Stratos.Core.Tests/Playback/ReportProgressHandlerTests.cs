@@ -184,6 +184,25 @@ public sealed class ReportProgressHandlerTests
         await _states.DidNotReceive().CompleteAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Verifies that explicitly marking played clears the position and resets the write gate.</summary>
+    [Fact]
+    public async Task SetPlayed_UpdatePlayedTrue_ClearsPositionAndResetsWriteGate()
+    {
+        // Arrange
+        var current = PlaybackState.Create(_profile, _item.Id, 180_000, lastPlayedAt: _start.AddHours(-1)).Value;
+        _states.GetAsync(_profile, _item.Id, Arg.Any<CancellationToken>()).Returns(current);
+        var gate = new ProgressWriteGate(_options, _time);
+        var handler = new SetPlayedHandler(_access, _items, _states, gate, _time);
+
+        // Act
+        var outcome = await handler.UpdateAsync(_profile, _item.Id, positionMs: 180_000, isPlayed: true, lastPlayedAt: null, Cancel);
+
+        // Assert
+        outcome.IsSuccess.Should().BeTrue();
+        await _states.Received(1).UpdateAsync(_profile, _item.Id, 0, true, _start, Cancel);
+        gate.TryWrite(_profile, _item.Id, mustWrite: false).Should().BeFalse();
+    }
+
     private ReportProgressHandler NewHandler() =>
-        new(_access, _items, _states, new ProgressWriteGate(_options, _time), new PlayActivityRecorder(Substitute.For<IPlayActivityStore>(), _time), _events, _options, _time);
+        new(_access, _items, _states, new ProgressWriteGate(_options, _time), new PlayActivityRecorder(Substitute.For<IPlayActivityStore>(), _time), _events, _options, _time, Substitute.For<Stratos.Core.Items.Queries.IItemBrowseQueries>());
 }

@@ -79,7 +79,6 @@ public static class SqliteServiceCollectionExtensions
         services.AddSingleton<IPlaybackStateRepository, PlaybackStateRepository>();
         services.AddSingleton<IPlayActivityStore, PlayActivityStore>();
         services.AddSingleton<Stratos.Core.Metadata.IProviderResponseStore, Metadata.ProviderResponseStore>();
-        services.AddSingleton<Stratos.Core.Favorites.IFavoriteRepository, Favorites.FavoriteRepository>();
         services.AddSingleton<Stratos.Core.Migration.Plex.IImportTargetQueries, Migration.ImportTargetQueries>();
         services.AddSingleton<IAccountRepository, AccountRepository>();
         services.AddSingleton<ISetupStore, SetupStore>();

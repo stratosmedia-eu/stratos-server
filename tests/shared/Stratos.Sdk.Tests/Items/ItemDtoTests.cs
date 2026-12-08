@@ -187,7 +187,10 @@ public sealed class ItemDtoTests
             People =
             [
                 new PersonDto("Keanu Reeves", PersonKind.Actor, 0, "Neo", "/api/v1/items/0199c1a0-0000-7000-8000-000000000023/people/0/image"),
-                new PersonDto("Lana Wachowski", PersonKind.Director, 1),
+                new PersonDto("Lana Wachowski", PersonKind.Director, 1)
+                {
+                    Id = Guid.Parse("0199c1a0-0000-7000-8000-000000000042"),
+                },
             ],
             Streams =
             [
@@ -220,8 +223,9 @@ public sealed class ItemDtoTests
               "bitrate": 42000000,
               "people": [
                 { "name": "Keanu Reeves", "kind": "actor", "order": 0, "role": "Neo", "imageUrl": "/api/v1/items/0199c1a0-0000-7000-8000-000000000023/people/0/image" },
-                { "name": "Lana Wachowski", "kind": "director", "order": 1 }
+                { "name": "Lana Wachowski", "kind": "director", "order": 1, "id": "0199c1a0-0000-7000-8000-000000000042" }
               ],
+              "parts": [],
               "streams": [
                 {
                   "index": 0, "kind": "video", "codec": "hevc", "profile": "Main 10", "level": 153, "bitrate": 38000000,
@@ -355,6 +359,17 @@ public sealed class ItemDtoTests
 
         // Assert
         act.Should().Throw<JsonException>();
+    }
+
+    /// <summary>Verifies that a playable part can round-trip before its duration is known.</summary>
+    [Fact]
+    public void Serialize_OmitUnprobedPartDuration_RoundTrips()
+    {
+        var part = new MediaPartDto(_movieId);
+        var json = JsonSerializer.Serialize(part, StratosJson.Options);
+
+        json.Should().Be("""{"id":"0199c1a0-0000-7000-8000-000000000023"}""");
+        JsonSerializer.Deserialize<MediaPartDto>(json, StratosJson.Options).Should().Be(part);
     }
 
     /// <summary>

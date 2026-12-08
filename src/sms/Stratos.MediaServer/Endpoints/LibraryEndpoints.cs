@@ -58,6 +58,14 @@ internal static class LibraryEndpoints
             .WithSummary("List the items of a library")
             .WithDescription("The top-level items, ordered by sort title. Paged (page, pageSize up to 100). A library the profile may not see is a 404. When the library shows collections instead of their titles (collapse in its collection settings), a server collection with a title of the library the profile may see is listed once, as an entry of kind collection whose id opens GET /api/v1/collections/{id}, and its titles are not listed; a title in several collections shows each of them, a title in none shows itself.");
 
+        libraries.MapGet("/{id:guid}/letters", ListLettersAsync)
+            .RequireAuthorization(AuthPolicies.Viewer)
+            .Produces<IReadOnlyList<LibraryLetterDto>>(StatusCodes.Status200OK)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .WithSummary("List the A–Z index of a library")
+            .WithDescription("Counts visible top-level items by the first letter of their folded sort title. # is first, followed by occupied A–Z buckets. Query: type (comma-separated item kinds, default all). Use nameStartsWith on GET /api/v1/items with this library as parentId to list a bucket.");
+
         libraries.MapPost("/", CreateAsync)
             .RequireAuthorization(AuthPolicies.ServerAdmin).OnAdminListener()
             .Produces<LibraryDto>(StatusCodes.Status201Created)
@@ -257,6 +265,30 @@ internal static class LibraryEndpoints
         return await queries.GetByIdAsync(id, cancellationToken) is { } library
             ? Results.Ok(isAdmin ? library : library with { Roots = null })
             : ProblemResult.From(LibraryErrors.NotFound(id));
+    }
+
+    private static async Task<IResult> ListLettersAsync(
+        Guid id, ClaimsPrincipal user, IContentAccessPolicy policy, IItemBrowseQueries queries, CancellationToken cancellationToken, string? type = null)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var kinds = ItemEndpoints.ParseKinds(type, [], errors);
+        if (errors.Count > 0)
+        {
+            return ProblemResult.Validation(errors);
+        }
+
+        if (!TryReadProfile(user, out var profileId))
+        {
+            return ProblemResult.From(AuthErrors.InvalidToken);
+        }
+
+        if (!await policy.CanSeeLibraryAsync(profileId, id, cancellationToken))
+        {
+            return ProblemResult.From(LibraryErrors.NotFound(id));
+        }
+
+        var counts = await queries.ListLettersAsync(profileId, id, kinds, cancellationToken);
+        return Results.Ok(counts.Select(count => new LibraryLetterDto(count.Letter, count.ItemCount)).ToArray());
     }
 
     private static async Task<IResult> ListItemsAsync(

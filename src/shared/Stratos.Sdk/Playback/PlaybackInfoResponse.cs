@@ -50,6 +50,12 @@ public sealed record PlaybackInfoResponse
     /// <summary>The running time of the item, in milliseconds.</summary>
     public long? DurationMs { get; init; }
 
+    /// <summary>The file chosen for a start position in a stacked film, when playback was requested by the film UUID.</summary>
+    public Guid? PartId { get; init; }
+
+    /// <summary>The requested start position within that file, in milliseconds.</summary>
+    public long? PartPositionMs { get; init; }
+
     /// <summary>The audio stream the server selected, as the <see cref="MediaStreamDto.Index"/> of one of <see cref="Streams"/>.</summary>
     public int? AudioStreamIndex { get; init; }
 

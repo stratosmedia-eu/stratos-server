@@ -38,6 +38,9 @@ public sealed class SambaFixture : IAsyncLifetime
     /// <summary>The user of the <c>private</c> and <c>encrypted</c> shares.</summary>
     public const string UserName = "stratos";
 
+    /// <summary>The share reserved for tests that ask Samba to drop its clients.</summary>
+    public const string ReconnectShare = "reconnect";
+
     private const int SmbPort = 445;
 
     private const string Configuration = """
@@ -57,6 +60,10 @@ public sealed class SambaFixture : IAsyncLifetime
           read only = yes
         [scratch]
           path = /srv/scratch
+          valid users = stratos
+          read only = no
+        [reconnect]
+          path = /srv/reconnect
           valid users = stratos
           read only = no
         [encrypted]
@@ -256,7 +263,7 @@ public sealed class SambaFixture : IAsyncLifetime
         script.Append("chmod -R a+rX /srv/media\n");
         script.Append(CultureInfo.InvariantCulture, $"adduser -D -H {UserName}\n");
         script.Append(CultureInfo.InvariantCulture, $"printf '%s\\n%s\\n' \"$STRATOS_SMB_PASSWORD\" \"$STRATOS_SMB_PASSWORD\" | smbpasswd -a -s {UserName}\n");
-        script.Append(CultureInfo.InvariantCulture, $"mkdir -p /srv/scratch && chown {UserName} /srv/scratch\n");
+        script.Append(CultureInfo.InvariantCulture, $"mkdir -p /srv/scratch /srv/reconnect && chown {UserName} /srv/scratch /srv/reconnect\n");
         script.Append("exec smbd --foreground --no-process-group --debug-stdout -s /etc/stratos/smb.conf\n");
         return script.ToString();
     }

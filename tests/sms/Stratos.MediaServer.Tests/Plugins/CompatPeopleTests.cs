@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) Stratos Contributors. See LICENSE in the project root.
 
+using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Stratos.Core.People;
 using Stratos.MediaServer.Tests.Auth;
+using Stratos.MediaServer.Tests.Streaming;
 using Stratos.Sdk.Items;
 
 namespace Stratos.MediaServer.Tests.Plugins;
@@ -57,6 +59,35 @@ public sealed class CompatPeopleTests : IDisposable
         people[0].GetProperty("Role").GetString().Should().Be("Louise");
         people[1].TryGetProperty("Role", out _).Should().BeFalse();
         people.Select(person => person.GetProperty("Id").GetString()).Distinct().Should().HaveCount(3);
-        second.RootElement.GetProperty("People")[0].GetProperty("Id").GetString().Should().Be(people[0].GetProperty("Id").GetString());
+        var actorId = people[0].GetProperty("Id").GetString();
+        second.RootElement.GetProperty("People")[0].GetProperty("Id").GetString().Should().Be(actorId);
+        using var search = await world.SendAsync(HttpMethod.Get, "/Persons?SearchTerm=amy&Limit=1", token);
+        search.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var searchBody = JsonDocument.Parse(await search.Content.ReadAsStringAsync(Cancel));
+        searchBody.RootElement.GetProperty("TotalRecordCount").GetInt32().Should().Be(1);
+        searchBody.RootElement.GetProperty("Items")[0].GetProperty("Id").GetString().Should().Be(actorId);
+        using var person = await world.SendAsync(HttpMethod.Get, $"/Items/{actorId}", token);
+        person.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var personBody = JsonDocument.Parse(await person.Content.ReadAsStringAsync(Cancel));
+        personBody.RootElement.GetProperty("Type").GetString().Should().Be("Person");
+        personBody.RootElement.GetProperty("Name").GetString().Should().Be("Amy Example");
+        using var filtered = await world.SendAsync(HttpMethod.Get, $"/Items?PersonIds={actorId}", token);
+        filtered.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var filteredBody = JsonDocument.Parse(await filtered.Content.ReadAsStringAsync(Cancel));
+        filteredBody.RootElement.GetProperty("TotalRecordCount").GetInt32().Should().Be(1);
+        filteredBody.RootElement.GetProperty("Items")[0].GetProperty("Id").GetString().Should().Be(item.Id.ToString("N"));
+
+        await world.Streams.GuestAsync();
+        var guest = await world.TokenAsync(StreamWorld.GuestEmail, StreamWorld.GuestPassword);
+        using var hiddenSearch = await world.SendAsync(HttpMethod.Get, "/Persons?SearchTerm=amy", guest);
+        hiddenSearch.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var hiddenSearchBody = JsonDocument.Parse(await hiddenSearch.Content.ReadAsStringAsync(Cancel));
+        hiddenSearchBody.RootElement.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
+        using var hiddenPerson = await world.SendAsync(HttpMethod.Get, $"/Items/{actorId}", guest);
+        hiddenPerson.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var hiddenItems = await world.SendAsync(HttpMethod.Get, $"/Items?PersonIds={actorId}", guest);
+        hiddenItems.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var hiddenItemsBody = JsonDocument.Parse(await hiddenItems.Content.ReadAsStringAsync(Cancel));
+        hiddenItemsBody.RootElement.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
     }
 }

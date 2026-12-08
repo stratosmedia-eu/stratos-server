@@ -24,14 +24,23 @@ public sealed record BrowseQuery
     /// </summary>
     public bool Recursive { get; init; }
 
+    /// <summary>Gets whether to include a film's playable parts in the list.</summary>
+    public bool IncludeMovieParts { get; init; }
+
     /// <summary>Gets the kinds to list; empty for every kind.</summary>
     public IReadOnlyList<ItemKind> Kinds { get; init; } = [];
 
     /// <summary>Gets the identifiers to list; empty for no restriction.</summary>
     public IReadOnlyList<Guid> Ids { get; init; } = [];
 
+    /// <summary>Gets the people of whom at least one must be credited on the item. An empty list skips this filter.</summary>
+    public IReadOnlyList<Guid> PersonIds { get; init; } = [];
+
     /// <summary>Gets text the title contains, ignoring case; <see langword="null"/> for no restriction.</summary>
     public string? SearchTerm { get; init; }
+
+    /// <summary>Gets whether text search also matches the names of people credited on an item.</summary>
+    public bool SearchCreditNames { get; init; }
 
     /// <summary>Gets the number the parent has among its siblings (the season number for episodes); <see langword="null"/> for no restriction.</summary>
     public int? ParentIndexNumber { get; init; }
@@ -45,14 +54,20 @@ public sealed record BrowseQuery
     /// <summary>Gets whether only played (<see langword="true"/>) or only not played (<see langword="false"/>) items are listed; <see langword="null"/> for both.</summary>
     public bool? Played { get; init; }
 
-    /// <summary>Gets whether only the profile's favourites (<see langword="true"/>) or only items that are not favourites (<see langword="false"/>) are listed; <see langword="null"/> for both.</summary>
-    public bool? Favorite { get; init; }
-
     /// <summary>Gets the folder tag the items must carry (ORG-02); names that differ in case or Unicode form are one tag. <see langword="null"/> for no restriction.</summary>
     public string? Tag { get; init; }
 
     /// <summary>Gets the genres of which an item must carry at least one (CAPI-05), matched ignoring case; empty for no restriction.</summary>
     public IReadOnlyList<string> Genres { get; init; } = [];
+
+    /// <summary>Gets the studio names to match (any one, case insensitive). An empty list is no studio filter.</summary>
+    public IReadOnlyList<string> Studios { get; init; } = [];
+
+    /// <summary>Gets the stored certification labels to match (any one, case insensitive). Empty skips the filter.</summary>
+    public IReadOnlyList<string> OfficialRatings { get; init; } = [];
+
+    /// <summary>Gets the provider and ID pairs, of which at least one must match. Empty skips the filter.</summary>
+    public IReadOnlyList<BrowseProviderId> ProviderIds { get; init; } = [];
 
     /// <summary>Gets the earliest year an item may have (inclusive); <see langword="null"/> for no restriction. An item without a year never matches a year filter.</summary>
     public int? YearFrom { get; init; }
@@ -66,6 +81,9 @@ public sealed record BrowseQuery
     /// <summary>Gets whether only items on the profile's list (<see langword="true"/>, PROG-06) or only items not on it (<see langword="false"/>) are listed; <see langword="null"/> for both.</summary>
     public bool? InWatchlist { get; init; }
 
+    /// <summary>Gets the prefix and range filters on the folded sort title.</summary>
+    public BrowseNameFilter NameFilter { get; init; }
+
     /// <summary>Gets the order; the identifier always breaks ties after the last key.</summary>
     public IReadOnlyList<BrowseSort> Sort { get; init; } = [];
 
@@ -74,4 +92,10 @@ public sealed record BrowseQuery
 
     /// <summary>Gets the most items to return, or <see langword="null"/> for all of them.</summary>
     public int? Limit { get; init; }
+
+    /// <summary>Gets whether to count all matching items before slicing the page.</summary>
+    public bool IncludeTotalCount { get; init; } = true;
+
+    /// <summary>Gets whether to load folder tags for the returned items.</summary>
+    public bool IncludeFolderTags { get; init; } = true;
 }

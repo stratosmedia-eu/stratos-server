@@ -10,6 +10,7 @@ using Stratos.Core.Database;
 using Stratos.Core.Events;
 using Stratos.Core.Ids;
 using Stratos.Core.Items;
+using Stratos.Core.Libraries.Queries;
 using Stratos.Core.Items.Images;
 using Stratos.Core.Music;
 using Stratos.Core.Scanning;
@@ -117,6 +118,7 @@ public sealed class MusicPluginTests
         services.AddSingleton(Substitute.For<IDbConnectionFactory>());
         services.AddSingleton(Options.Create(new DatabaseOptions { Provider = provider }));
         services.AddSingleton(Substitute.For<IMediaItemRepository>());
+        services.AddSingleton(Substitute.For<ILibraryQueries>());
         services.AddSingleton(Substitute.For<IItemImageStore>());
         services.AddSingleton(Substitute.For<IImageIngestor>());
         services.AddSingleton(Substitute.For<IEventPublisher>());

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) Stratos Contributors. See LICENSE in the project root.
 
+using Stratos.Sdk;
+
 namespace Stratos.Core.Items.Queries;
 
 /// <summary>
@@ -10,6 +12,20 @@ namespace Stratos.Core.Items.Queries;
 /// <remarks>Every method applies the visibility filter of the profile (DECISIONS.md D-13).</remarks>
 public interface IItemBrowseQueries
 {
+    /// <summary>The default number of recommendations.</summary>
+    const int DefaultSimilarLimit = 12;
+
+    /// <summary>The maximum number of recommendations.</summary>
+    const int MaxSimilarLimit = 50;
+
+    /// <summary>Ranks visible items of the same media type by shared genres, credits and collections.</summary>
+    /// <param name="id">The item the recommendations are based on.</param>
+    /// <param name="profileId">The profile asking.</param>
+    /// <param name="limit">The maximum number to return, from 0 to 50.</param>
+    /// <param name="cancellationToken">Token to cancel the query.</param>
+    /// <returns>The ordered recommendations and their artwork, or null when the source item is missing or hidden.</returns>
+    Task<SimilarItems?> ListSimilarAsync(Guid id, Guid profileId, int limit, CancellationToken cancellationToken = default);
+
     /// <summary>Lists the video libraries the profile may see, by name.</summary>
     /// <param name="profileId">The profile asking.</param>
     /// <param name="cancellationToken">Token to cancel the query.</param>
@@ -28,6 +44,14 @@ public interface IItemBrowseQueries
     /// <param name="cancellationToken">Token to cancel the query.</param>
     /// <returns>The slice asked for and the number of items that match.</returns>
     Task<BrowsePage> QueryAsync(BrowseQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>Counts the visible top-level items in each A–Z bucket of one library.</summary>
+    /// <param name="profileId">The profile asking.</param>
+    /// <param name="libraryId">The library.</param>
+    /// <param name="kinds">The item kinds to count, or empty for all kinds.</param>
+    /// <param name="cancellationToken">Token to cancel the query.</param>
+    /// <returns>The nonempty buckets, with # first and then A–Z.</returns>
+    Task<IReadOnlyList<(string Letter, int ItemCount)>> ListLettersAsync(Guid profileId, Guid libraryId, IReadOnlyList<ItemKind> kinds, CancellationToken cancellationToken = default);
 
     /// <summary>Gets one item with its streams and certification.</summary>
     /// <param name="id">The item.</param>

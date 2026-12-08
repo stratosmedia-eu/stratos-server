@@ -7,6 +7,8 @@ using Stratos.Core.Auth;
 using Stratos.Core.Items;
 using Microsoft.Extensions.Options;
 using Stratos.Core.Items.Queries;
+using Stratos.Core.Playback;
+using Stratos.Sdk;
 using Stratos.Core.Server;
 using Stratos.Core.Streaming;
 using Stratos.Core.Streaming.Decisions;
@@ -51,7 +53,8 @@ internal static partial class PlaybackEndpoints
             .WithDescription(
                 "Decides from the device profile whether the file plays as it is (directPlay), with the video copied into HLS (directStream), "
                 + "or transcoded (transcode), with the reasons. Returns the absolute URL to open, with its stream token, and when the token "
-                + "expires. Clients use the URL as it is and never build stream URLs themselves.");
+                + "expires. Clients use the URL as it is and never build stream URLs themselves. "
+                + "For a stacked film, startPositionMs is on the film timeline. partId and partPositionMs identify the selected file and its local start.");
         api.MapGet("/items/{id:guid}/quality-options", QualityOptionsAsync)
             .RequireAuthorization(AuthPolicies.Viewer)
             .Produces<QualityOptionsResponse>(StatusCodes.Status200OK)
@@ -137,11 +140,31 @@ internal static partial class PlaybackEndpoints
             return ProblemResult.From(MediaItemErrors.NotFound(id));
         }
 
+        var timeline = item.Kind == ItemKind.Movie ? await MovieTimeline.LoadAsync(items, item, profileId, cancellationToken) : null;
+        Guid? partId = null;
+        long? partPositionMs = null;
+        if (timeline is not null)
+        {
+            var (part, position) = timeline.Locate(request.StartPositionMs ?? 0);
+            partId = part.Id;
+            partPositionMs = position;
+            if (part.Id != id)
+            {
+                if (await items.GetAsync(part.Id, profileId, cancellationToken) is not { } selected)
+                {
+                    return ProblemResult.From(MediaItemErrors.NotFound(id));
+                }
+
+                item = selected;
+            }
+        }
+
         if (item.Container is not { Length: > 0 } container)
         {
             return ProblemResult.From(PlaybackErrors.NotPlayable);
         }
 
+        var sourceId = item.Id;
         var ffmpegResult = await ffmpeg.GetAsync(cancellationToken);
         var canEncodeHevc = ffmpegResult.Toolchain?.Capabilities.CanEncode("libx265") == true;
         var decision = PlaybackDecider.Decide(new PlaybackSource(container, item.Streams, item.SizeBytes, item.DurationMs), request, canEncodeHevc);
@@ -150,7 +173,7 @@ internal static partial class PlaybackEndpoints
         var profileName = ForLog(request.DeviceProfile.Name);
         LogDecision(logger, id, profileName, decision.Method, reasons);
 
-        var token = await tokens.IssueAsync(id, profileId, signInId, item.DurationMs, cancellationToken);
+        var token = await tokens.IssueAsync(sourceId, profileId, signInId, item.DurationMs, cancellationToken);
         if (token.IsFailure)
         {
             return ProblemResult.From(token.Error);
@@ -158,19 +181,19 @@ internal static partial class PlaybackEndpoints
 
         // ENG-04: only queued here, before a session starts, so a failure here leaves no session behind;
         // this answer does not wait for the measurement.
-        await bitrates.RequestAsync(id, item.Streams, cancellationToken);
+        await bitrates.RequestAsync(sourceId, item.Streams, cancellationToken);
 
         string path;
         string contentType;
         Guid? sessionId = null;
         if (decision.Method == PlayMethod.DirectPlay)
         {
-            path = $"{ApiEndpoints.V1Prefix}/items/{id}/stream";
+            path = $"{ApiEndpoints.V1Prefix}/items/{sourceId}/stream";
             contentType = MediaContentTypes.For("file." + container);
         }
         else
         {
-            var started = await sessions.StartAsync(new PlaybackSessionRequest(id, profileId, signInId, decision, request.StartPositionMs, item.DurationMs), cancellationToken);
+            var started = await sessions.StartAsync(new PlaybackSessionRequest(sourceId, profileId, signInId, decision, partPositionMs ?? request.StartPositionMs, item.DurationMs), cancellationToken);
             if (started.IsFailure)
             {
                 return ProblemResult.From(started.Error);
@@ -189,6 +212,8 @@ internal static partial class PlaybackEndpoints
         return Results.Ok(new PlaybackInfoResponse
         {
             ItemId = id,
+            PartId = partId,
+            PartPositionMs = partPositionMs,
             Method = decision.Method,
             StreamUrl = url,
             ExpiresAt = token.Value.ExpiresAt,

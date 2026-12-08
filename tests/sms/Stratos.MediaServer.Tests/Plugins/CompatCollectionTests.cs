@@ -69,6 +69,19 @@ public sealed class CompatCollectionTests : IDisposable
         var underView = await GetAsync(world, $"/Items?ParentId={viewId}&Recursive=true", token);
         var page = await GetAsync(world, $"/Items/{collection:N}", token);
         var members = await GetAsync(world, $"/Items?ParentId={collection:N}&SortBy=SortName&SortOrder=Descending&Recursive=true", token);
+        var chosen = Items(members)[1].GetProperty("Id").GetString();
+        var repository = world.Streams.Services.GetRequiredService<IMediaItemRepository>();
+        var title = await repository.GetByIdAsync(Guid.Parse(chosen ?? string.Empty), Cancel);
+        Assert.NotNull(title);
+        (await repository.UpdateAsync(title.WithExternalId("tmdb", "42").Value, Cancel)).IsSuccess.Should().BeTrue();
+        var providerMembers = await GetAsync(world, $"/Items?ParentId={collection:N}&AnyProviderIdEquals=tmdb.42&Limit=1", token);
+        using var marked = await world.SendAsync(HttpMethod.Post, $"/UserFavoriteItems/{chosen}", token);
+        var favoriteMembers = await GetAsync(world, $"/Items?ParentId={collection:N}&IsFavorite=true&Limit=1", token);
+        var favoriteBoxSets = await GetAsync(world, "/Items?IncludeItemTypes=BoxSet&IsFavorite=true", token);
+        var mixedFavorites = await GetAsync(world, "/Items?IncludeItemTypes=Movie,BoxSet&IsFavorite=true&Recursive=true", token);
+        var matchingBoxSets = await GetAsync(world, "/Items?IncludeItemTypes=BoxSet&NameStartsWith=s", token);
+        var missedBoxSets = await GetAsync(world, "/Items?IncludeItemTypes=BoxSet&NameLessThan=S", token);
+        var matchingMembers = await GetAsync(world, $"/Items?ParentId={collection:N}&NameStartsWithOrGreater=Saga%202&Limit=1", token);
         var guestViews = await GetAsync(world, "/UserViews", guest);
         var guestBoxSets = await GetAsync(world, "/Items?IncludeItemTypes=BoxSet&Recursive=true", guest);
         using var guestPage = await world.SendAsync(HttpMethod.Get, $"/Items/{collection:N}", guest);
@@ -86,6 +99,17 @@ public sealed class CompatCollectionTests : IDisposable
         page.GetProperty("Type").GetString().Should().Be("BoxSet");
         Items(members).Select(item => item.GetProperty("Name").GetString()).Should().Equal("Saga 1", "Saga 2", "Saga 3");
         members.GetProperty("TotalRecordCount").GetInt32().Should().Be(3);
+        marked.StatusCode.Should().Be(HttpStatusCode.OK);
+        Names(favoriteMembers).Should().Equal("Saga 2");
+        favoriteMembers.GetProperty("TotalRecordCount").GetInt32().Should().Be(1);
+        Items(favoriteBoxSets).Should().BeEmpty();
+        Names(mixedFavorites).Should().Equal("Saga 2");
+        Names(matchingBoxSets).Should().Equal("Saga");
+        Names(missedBoxSets).Should().BeEmpty();
+        Names(matchingMembers).Should().Equal("Saga 2");
+        matchingMembers.GetProperty("TotalRecordCount").GetInt32().Should().Be(2);
+        Names(providerMembers).Should().Equal("Saga 2");
+        providerMembers.GetProperty("TotalRecordCount").GetInt32().Should().Be(1);
         CollectionTypes(guestViews).Should().NotContain("boxsets");
         Items(guestBoxSets).Should().BeEmpty();
         guestPage.StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -114,6 +138,8 @@ public sealed class CompatCollectionTests : IDisposable
         var byDate = await GetAsync(world, $"/Items?ParentId={libraryId:N}&IncludeItemTypes=Movie&Recursive=true&SortBy=DateCreated&SortOrder=Descending&CollapseBoxSetItems=true", token);
         var searched = await GetAsync(world, list + "&SearchTerm=Saga&CollapseBoxSetItems=true", token);
         var paged = await GetAsync(world, list + "&CollapseBoxSetItems=true&StartIndex=1&Limit=1", token);
+        var withoutCount = await GetAsync(world, list + "&CollapseBoxSetItems=true&EnableTotalRecordCount=false&StartIndex=1&Limit=300", token);
+        var optedOutWithoutCount = await GetAsync(world, list + "&CollapseBoxSetItems=false&EnableTotalRecordCount=false&Limit=300", token);
 
         // Assert
         switched.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -127,6 +153,10 @@ public sealed class CompatCollectionTests : IDisposable
         Names(searched).Should().HaveCount(3, "a search is never collapsed");
         Names(paged).Should().Equal("Gamma");
         paged.GetProperty("TotalRecordCount").GetInt32().Should().Be(4);
+        Names(withoutCount).Should().Equal("Gamma", "Saga", "Zeta");
+        withoutCount.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
+        optedOutWithoutCount.GetProperty("Items").GetRawText().Should().Be(optedOut.GetProperty("Items").GetRawText());
+        optedOutWithoutCount.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
     }
 
     /// <summary>

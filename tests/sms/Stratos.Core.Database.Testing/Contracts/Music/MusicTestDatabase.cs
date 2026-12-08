@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Stratos.Core.Database.Migrations;
+using Stratos.Core.Libraries.Queries;
 using Stratos.Plugin.Abstractions.Migrations;
 using Stratos.Plugin.Music;
 using Stratos.Plugin.Music.Data;
@@ -34,6 +35,7 @@ public abstract class MusicTestDatabase(DatabaseFixture fixture) : TestDatabase(
         var services = await GetServicesAsync(cancellationToken);
         _music ??= new ServiceCollection()
             .AddSingleton(services.GetRequiredService<IDbConnectionFactory>())
+            .AddSingleton(services.GetRequiredService<ILibraryQueries>())
             .AddSingleton(services.GetRequiredService<IOptions<DatabaseOptions>>())
             .AddMusicData()
             .BuildServiceProvider();

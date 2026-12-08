@@ -37,7 +37,7 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
             """
             SELECT i.id AS item_id, i.path, f.size_bytes, f.modified_at, f.missing_since, NULL::uuid AS part_id
             FROM media_items AS i LEFT JOIN media_item_files AS f ON f.media_item_id = i.id
-            WHERE i.root_id = @RootId
+            WHERE i.root_id = @RootId AND i.kind <> 'moviePart'
             UNION ALL
             SELECT p.media_item_id, p.path, p.size_bytes, p.modified_at, p.missing_since, p.id
             FROM media_item_parts AS p
@@ -232,9 +232,11 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var part = await connection.QueryFirstOrDefaultAsync<PartRow>(new CommandDefinition(
             """
-            SELECT id, root_id, path, size_bytes, modified_at, missing_since FROM media_item_parts
-            WHERE media_item_id = @ItemId
-            ORDER BY (missing_since IS NOT NULL), part_number IS NULL, part_number, path
+            SELECT p.id, p.root_id, p.path, p.size_bytes, p.modified_at, p.missing_since,
+                   file.id IS NOT NULL AS has_playback_row, file.duration_ms
+            FROM media_item_parts AS p LEFT JOIN media_items AS file ON file.id = p.id AND file.kind = 'moviePart'
+            WHERE p.media_item_id = @ItemId
+            ORDER BY (p.missing_since IS NOT NULL), p.part_number IS NULL, p.part_number, p.path
             LIMIT 1
             """,
             new { ItemId = itemId },
@@ -245,22 +247,41 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
             return false;
         }
 
-        // The part's row goes first: its path moves to the item, and no two files may hold one path.
+        if (part.HasPlaybackRow)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                """
+                DELETE FROM media_streams WHERE media_item_id = @ItemId;
+                UPDATE media_streams SET media_item_id = @ItemId WHERE media_item_id = @Id;
+                """,
+                new { ItemId = itemId, part.Id }, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        }
+
+        // Deleting the scan part frees the playable row's path. The film keeps its own UUID and progress.
         await connection.ExecuteAsync(new CommandDefinition(
             "DELETE FROM media_item_parts WHERE id = @Id", new { part.Id }, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
         await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE media_items SET root_id = @RootId, path = @Path WHERE id = @ItemId",
-            new { ItemId = itemId, part.RootId, part.Path },
+            """
+            UPDATE media_items SET root_id = @RootId, path = @Path,
+                duration_ms = CASE WHEN @HasPlaybackRow THEN @DurationMs ELSE duration_ms END
+            WHERE id = @ItemId
+            """,
+            new { ItemId = itemId, part.RootId, part.Path, part.HasPlaybackRow, part.DurationMs },
             transaction,
             cancellationToken: cancellationToken)).ConfigureAwait(false);
         await connection.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO media_item_files (media_item_id, size_bytes, modified_at, missing_since, next_stage, stage_attempts)
-            VALUES (@ItemId, @SizeBytes, @ModifiedAt, @MissingSince, NULL, 0)
+            VALUES (@ItemId, @SizeBytes, @ModifiedAt, @MissingSince, @NextStage, 0)
             ON CONFLICT (media_item_id) DO UPDATE SET
-                size_bytes = EXCLUDED.size_bytes, modified_at = EXCLUDED.modified_at, missing_since = EXCLUDED.missing_since
+                size_bytes = EXCLUDED.size_bytes, modified_at = EXCLUDED.modified_at, missing_since = EXCLUDED.missing_since,
+                next_stage = CASE WHEN @HasPlaybackRow THEN @NextStage ELSE media_item_files.next_stage END
             """,
-            new { ItemId = itemId, part.SizeBytes, part.ModifiedAt, part.MissingSince },
+            new
+            {
+                ItemId = itemId, part.SizeBytes, part.ModifiedAt, part.MissingSince, part.HasPlaybackRow,
+                NextStage = part.HasPlaybackRow && part.DurationMs is null ? "probing" : null,
+            },
             transaction,
             cancellationToken: cancellationToken)).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -461,6 +482,10 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
         public DateTimeOffset ModifiedAt { get; set; }
 
         public DateTimeOffset? MissingSince { get; set; }
+
+        public bool HasPlaybackRow { get; set; }
+
+        public long? DurationMs { get; set; }
     }
 
     private sealed class ContainerRow

@@ -4,6 +4,7 @@
 using Stratos.Core.Access;
 using Stratos.Core.Items;
 using Stratos.Core.Results;
+using Stratos.Sdk;
 using Stratos.Sdk.Progress;
 
 namespace Stratos.Core.Playback;
@@ -26,9 +27,19 @@ public sealed class GetItemProgressHandler(IContentAccessPolicy access, IMediaIt
     public async Task<Result<UserItemDataDto>> HandleAsync(Guid profileId, Guid itemId, CancellationToken cancellationToken = default)
     {
         if (!await access.CanSeeItemAsync(profileId, itemId, cancellationToken).ConfigureAwait(false)
-            || await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is not { Path: not null })
+            || await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is not { Path: not null } item)
         {
             return MediaItemErrors.NotFound(itemId);
+        }
+
+        if (item.Kind == ItemKind.MoviePart && item.ParentId is { } filmId)
+        {
+            if (!await access.CanSeeItemAsync(profileId, filmId, cancellationToken).ConfigureAwait(false))
+            {
+                return MediaItemErrors.NotFound(itemId);
+            }
+
+            itemId = filmId;
         }
 
         return await states.GetAsync(profileId, itemId, cancellationToken).ConfigureAwait(false) is { } state

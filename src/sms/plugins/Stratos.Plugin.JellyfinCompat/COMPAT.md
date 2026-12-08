@@ -22,6 +22,15 @@ The SMS solution already runs this test project in CI. A wrong property-type reg
 validator itself. Existing compatibility tests cover streaming, progress, images, subtitles and visibility denial.
 Database contract suites remain shared between SQLite and PostgreSQL; the replay host itself uses SQLite.
 
+## Studio identifiers
+
+`GET /Studios` lists the studio names carried by visible video items and includes each studio's visible title count.
+Clients can pass those IDs in `StudioIds`, or names in `Studios`, on `GET /Items`. Any one of the selected studios can match a title.
+
+A studio ID is the Jellyfin N-format GUID formed from the first 16 bytes of the SHA-256 digest of the UTF-8 string
+`stratos-studio:` followed by the trimmed, invariant lowercase name. The GUID uses the byte order of .NET's
+`Guid(ReadOnlySpan<byte>)` constructor. The ID is stable across profiles, servers and database providers.
+
 Known gaps:
 
 - Server administration through Jellyfin routes is outside the compatibility goal; it stays unavailable.

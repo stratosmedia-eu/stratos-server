@@ -11,6 +11,12 @@ namespace Stratos.Core.Items.Queries;
 /// </summary>
 public interface IItemFacetQueries
 {
+    /// <summary>Pages names from stored studio metadata on visible items.</summary>
+    /// <param name="query">The item filters and the requested window of studio names.</param>
+    /// <param name="cancellationToken">Token to cancel the query.</param>
+    /// <returns>The names with visible item counts and the total number of names when requested.</returns>
+    Task<(IReadOnlyList<StudioCount> Items, int TotalCount)> ListStudiosAsync(StudioBrowseQuery query, CancellationToken cancellationToken = default);
+
     /// <summary>Lists the genres of the items the profile may see, with how many items carry each.</summary>
     /// <param name="profileId">The profile asking.</param>
     /// <param name="libraryId">Only this library, or <see langword="null"/> for every video library the profile may see.</param>

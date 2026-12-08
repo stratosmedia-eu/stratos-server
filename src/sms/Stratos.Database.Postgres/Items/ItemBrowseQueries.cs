@@ -3,12 +3,14 @@
 
 using System.Data;
 using System.Text;
+using System.Text.Json;
 using Dapper;
 using Stratos.Core.Database;
 using Stratos.Core.Database.Rows;
 using Stratos.Core.Items.Queries;
 using Stratos.Core.Items.Tags;
 using Stratos.Database.Postgres.Access;
+using Stratos.Sdk;
 
 namespace Stratos.Database.Postgres.Items;
 
@@ -18,8 +20,10 @@ namespace Stratos.Database.Postgres.Items;
 /// a closed list, never from caller text: values go through parameters.
 /// </remarks>
 /// <param name="db">Opens the connections.</param>
-internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQueries
+internal sealed partial class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQueries
 {
+    private static readonly string _sortNameKey = BuildSortNameKey();
+
     private const string Collation = " COLLATE \"und-x-icu\"";
 
     // The first unplayed regular episode after the last one played, per series (PROG-02.2). Specials (season 0) neither start a
@@ -92,15 +96,20 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
                    WHERE c.kind = 'episode'
                      AND (c.parent_id = i.id OR c.parent_id IN (SELECT m.id FROM media_items AS m WHERE m.parent_id = i.id))
                      AND NOT COALESCE(cs.is_played, FALSE)) END AS unplayed_count,
+               CASE WHEN i.kind = 'movie' THEN (
+                   SELECT count(*) + CASE WHEN min(part.part_number) = 1 THEN 0 ELSE 1 END
+                   FROM media_item_parts AS part JOIN media_items AS file ON file.id = part.id
+                   WHERE part.media_item_id = i.id AND part.missing_since IS NULL AND file.kind = 'moviePart'
+               ) ELSE 0 END AS movie_part_count,
                COALESCE(s.play_count, 0) AS user_play_count,
                s.position_ms AS user_position_ms, s.is_played AS user_is_played, s.last_played_at AS user_last_played_at, (SELECT pr.stars FROM profile_ratings AS pr WHERE pr.media_item_id = i.id AND pr.profile_id = @ProfileId) AS user_rating_halves,
-               EXISTS (SELECT 1 FROM profile_favorites AS pf WHERE pf.media_item_id = i.id AND pf.profile_id = @ProfileId) AS user_is_favorite
+               EXISTS (SELECT 1 FROM profile_watchlist AS pw WHERE pw.item_id = i.id AND pw.profile_id = @ProfileId) AS user_is_favorite
         FROM media_items AS i
         JOIN libraries AS l ON l.id = i.library_id
         LEFT JOIN media_item_files AS f ON f.media_item_id = i.id
         LEFT JOIN media_items AS p ON p.id = i.parent_id
         LEFT JOIN media_items AS g ON g.id = p.parent_id
-        LEFT JOIN playback_states AS s ON s.media_item_id = i.id AND s.profile_id = @ProfileId
+        LEFT JOIN playback_states AS s ON s.media_item_id = CASE WHEN i.kind = 'moviePart' THEN i.parent_id ELSE i.id END AND s.profile_id = @ProfileId
         LEFT JOIN media_item_texts AS t ON t.media_item_id = i.id
         """;
 
@@ -138,6 +147,28 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<(string Letter, int ItemCount)>> ListLettersAsync(
+        Guid profileId, Guid libraryId, IReadOnlyList<ItemKind> kinds, CancellationToken cancellationToken = default)
+    {
+        var parameters = new DynamicParameters(new { ProfileId = profileId, LibraryId = libraryId });
+        var where = new StringBuilder("i.library_id = @LibraryId AND i.parent_id IS NULL AND ").Append(Visibility.Item);
+        AddKinds(kinds, where, parameters);
+
+        await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var rows = await connection.QueryAsync<(string Letter, int ItemCount)>(new CommandDefinition(
+            $"""
+            SELECT left({_sortNameKey}, 1) AS letter, count(*)::int
+            FROM media_items AS i
+            WHERE {where}
+            GROUP BY letter
+            ORDER BY letter
+            """,
+            parameters,
+            cancellationToken: cancellationToken)).ConfigureAwait(false);
+        return [.. rows];
+    }
+
+    /// <inheritdoc/>
     public async Task<BrowsePage> QueryAsync(BrowseQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -147,19 +178,26 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
             throw new ArgumentOutOfRangeException(nameof(query), "The limit must not be negative.");
         }
 
+        if (!query.IncludeTotalCount && query.Limit == 0)
+        {
+            return new BrowsePage([], 0);
+        }
+
         var parameters = new DynamicParameters();
         parameters.Add("ProfileId", query.ProfileId);
         var where = BuildWhere(query, parameters);
 
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var total = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-            "SELECT count(*) FROM media_items AS i LEFT JOIN media_items AS p ON p.id = i.parent_id"
-            + " LEFT JOIN playback_states AS s ON s.media_item_id = i.id AND s.profile_id = @ProfileId WHERE " + where,
-            parameters,
-            cancellationToken: cancellationToken)).ConfigureAwait(false);
+        var total = query.IncludeTotalCount
+            ? await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                "SELECT count(*) FROM media_items AS i LEFT JOIN media_items AS p ON p.id = i.parent_id"
+                + " LEFT JOIN playback_states AS s ON s.media_item_id = CASE WHEN i.kind = 'moviePart' THEN i.parent_id ELSE i.id END AND s.profile_id = @ProfileId WHERE " + where,
+                parameters,
+                cancellationToken: cancellationToken)).ConfigureAwait(false)
+            : 0;
 
         var items = new List<BrowseItem>();
-        if (total > query.StartIndex && query.Limit != 0)
+        if ((!query.IncludeTotalCount || total > query.StartIndex) && query.Limit != 0)
         {
             parameters.Add("Limit", query.Limit, DbType.Int32);
             parameters.Add("Offset", query.StartIndex);
@@ -168,8 +206,15 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
                 parameters,
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
             var listed = rows.Select(row => row.ToItem()).ToArray();
-            var tags = await LoadTagsAsync(connection, listed.Select(item => item.Id), cancellationToken).ConfigureAwait(false);
-            items.AddRange(listed.Select(item => tags.TryGetValue(item.Id, out var own) ? item with { Tags = own } : item));
+            if (query.IncludeFolderTags)
+            {
+                var tags = await LoadTagsAsync(connection, listed.Select(item => item.Id), cancellationToken).ConfigureAwait(false);
+                items.AddRange(listed.Select(item => tags.TryGetValue(item.Id, out var own) ? item with { Tags = own } : item));
+            }
+            else
+            {
+                items.AddRange(listed);
+            }
         }
 
         return new BrowsePage(items, checked((int)total));
@@ -300,6 +345,9 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
     private static string BuildWhere(BrowseQuery query, DynamicParameters parameters)
     {
         var where = new StringBuilder(Visibility.Item);
+        where.Append(query.IncludeMovieParts
+            ? " AND (i.kind <> 'moviePart' OR EXISTS (SELECT 1 FROM media_item_parts AS part WHERE part.id = i.id AND part.missing_since IS NULL))"
+            : " AND i.kind <> 'moviePart'");
         if (query.ParentId is { } parent)
         {
             parameters.Add("ParentId", parent);
@@ -314,11 +362,8 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
             where.Append(" AND i.parent_id IS NULL");
         }
 
-        if (query.Kinds.Count > 0)
-        {
-            parameters.Add("Kinds", query.Kinds.Select(kind => kind.Value).Distinct(StringComparer.Ordinal).ToArray());
-            where.Append(" AND i.kind = ANY(@Kinds)");
-        }
+        AddKinds(query.Kinds, where, parameters);
+        AddNameFilter(query.NameFilter, where, parameters);
 
         if (query.Ids.Count > 0)
         {
@@ -326,11 +371,26 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
             where.Append(" AND i.id = ANY(@Ids)");
         }
 
+        if (query.PersonIds.Count > 0)
+        {
+            parameters.Add("PersonIds", query.PersonIds.Distinct().ToArray());
+            where.Append(" AND EXISTS (SELECT 1 FROM credits AS c WHERE c.media_item_id = i.id AND c.person_id = ANY(@PersonIds))");
+        }
+
         if (!string.IsNullOrWhiteSpace(query.SearchTerm))
         {
             var escaped = query.SearchTerm.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
             parameters.Add("Search", "%" + escaped + "%");
-            where.Append(" AND lower(i.title) LIKE lower(@Search) ESCAPE '\\'");
+            where.Append(" AND (lower(i.title) LIKE lower(@Search) ESCAPE '\\'");
+            if (query.SearchCreditNames)
+            {
+                where.Append("""
+                     OR EXISTS (SELECT 1 FROM credits AS c JOIN people AS person ON person.id = c.person_id
+                                WHERE c.media_item_id = i.id AND lower(person.name COLLATE "und-x-icu") LIKE lower(@Search COLLATE "und-x-icu") ESCAPE '\')
+                    """);
+            }
+
+            where.Append(')');
         }
 
         if (query.Resumable)
@@ -343,15 +403,33 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
             where.Append(played ? " AND COALESCE(s.is_played, FALSE)" : " AND NOT COALESCE(s.is_played, FALSE)");
         }
 
-        if (query.Favorite is { } favorite)
-        {
-            where.Append(favorite ? " AND" : " AND NOT").Append(" EXISTS (SELECT 1 FROM profile_favorites AS pf WHERE pf.media_item_id = i.id AND pf.profile_id = @ProfileId)");
-        }
-
         if (query.Genres.Count > 0)
         {
             parameters.Add("Genres", query.Genres.Select(genre => genre.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray());
             where.Append(" AND EXISTS (SELECT 1 FROM media_item_genres AS mg WHERE mg.media_item_id = i.id AND lower(mg.name) = ANY(@Genres))");
+        }
+
+        if (query.Studios.Count > 0)
+        {
+            parameters.Add("Studios", query.Studios.Select(studio => studio.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+            where.Append(" AND EXISTS (SELECT 1 FROM media_item_companies AS c WHERE c.media_item_id = i.id"
+                + " AND c.kind = 'studio' AND lower(c.name) IN (SELECT lower(value) FROM unnest(@Studios) AS names(value)))");
+        }
+
+        if (query.OfficialRatings.Count > 0)
+        {
+            parameters.Add("OfficialRatings", query.OfficialRatings.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+            where.Append(" AND EXISTS (SELECT 1 FROM media_item_ratings AS r WHERE r.media_item_id = i.id"
+                + " AND lower(r.certification) IN (SELECT lower(value) FROM unnest(@OfficialRatings) AS labels(value)))");
+        }
+
+        if (query.ProviderIds.Count > 0)
+        {
+            parameters.Add("ProviderIds", JsonSerializer.Serialize(query.ProviderIds.Distinct()));
+            where.Append("""
+                 AND EXISTS (SELECT 1 FROM jsonb_to_recordset(CAST(@ProviderIds AS jsonb)) AS wanted("Provider" text, "Value" text)
+                             WHERE i.external_ids ->> wanted."Provider" = wanted."Value")
+                """);
         }
 
         if (query.YearFrom is { } yearFrom)
@@ -390,6 +468,49 @@ internal sealed class ItemBrowseQueries(IDbConnectionFactory db) : IItemBrowseQu
         }
 
         return where.ToString();
+    }
+
+    private static void AddKinds(IReadOnlyList<ItemKind> kinds, StringBuilder where, DynamicParameters parameters)
+    {
+        if (kinds.Count > 0)
+        {
+            parameters.Add("Kinds", kinds.Select(kind => kind.Value).Distinct(StringComparer.Ordinal).ToArray());
+            where.Append(" AND i.kind = ANY(@Kinds)");
+        }
+    }
+
+    private static void AddNameFilter(BrowseNameFilter filter, StringBuilder where, DynamicParameters parameters)
+    {
+        if (filter.StartsWith is { } prefix)
+        {
+            parameters.Add("NameStartsWith", prefix);
+            where.Append(" AND starts_with(").Append(_sortNameKey).Append(", @NameStartsWith)");
+        }
+
+        if (filter.LessThan is { } upper)
+        {
+            parameters.Add("NameLessThan", upper);
+            where.Append(" AND ").Append(_sortNameKey).Append(" < @NameLessThan");
+        }
+
+        if (filter.StartsWithOrGreater is { } lower)
+        {
+            parameters.Add("NameStartsWithOrGreater", lower);
+            where.Append(" AND ").Append(_sortNameKey).Append(" >= @NameStartsWithOrGreater");
+        }
+    }
+
+    // Build the expression from the same fixed Latin substitutions as SQLite, with PostgreSQL's native Unicode normalization.
+    private static string BuildSortNameKey()
+    {
+        var folded = $"""regexp_replace(normalize(i.sort_title, NFD) COLLATE "C", '{BrowseNameFilter.CombiningMarks}', '', 'g')""";
+        foreach (var (from, to) in BrowseNameFilter.Expansions)
+        {
+            folded = $"replace({folded}, '{from}', '{to}')";
+        }
+
+        folded = $"translate({folded}, '{BrowseNameFilter.FoldFrom}', '{BrowseNameFilter.FoldTo}')";
+        return $$"""(regexp_replace({{folded}}, '^([^A-Z]|$)', E'#\\1') COLLATE "C")""";
     }
 
     private static string BuildOrder(IReadOnlyList<BrowseSort> sort)

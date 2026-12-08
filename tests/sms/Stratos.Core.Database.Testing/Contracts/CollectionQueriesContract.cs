@@ -124,10 +124,13 @@ public abstract class CollectionQueriesContract(TestDatabase database) : Reposit
 
         // Act
         var second = await queries.ListAsync(profileId, isServerAdmin: false, new PageRequest(2, 2), Cancel);
+        var window = await queries.ListAsync(profileId, isServerAdmin: false, offset: 1, limit: 300, includeTotalCount: false, Cancel);
 
         // Assert
         second.TotalItems.Should().Be(5);
         second.Items.Select(each => each.Name).Should().Equal("Charlie", "Delta");
+        window.Items.Select(each => each.Name).Should().Equal("Bravo", "Charlie", "Delta", "Echo");
+        window.TotalCount.Should().Be(0);
     }
 
     /// <summary>

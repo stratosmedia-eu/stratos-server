@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) Stratos Contributors. See LICENSE in the project root.
 
+using Stratos.Core.Accounts;
 using Stratos.Core.Items;
 using Stratos.Core.Libraries;
 using Stratos.Core.Music;
@@ -32,6 +33,9 @@ public abstract class MusicQueriesContract(MusicTestDatabase database) : Reposit
         var seen = await SeedAsync("Čarobnjak");
         var hidden = await SeedAsync("Hidden");
         Guid[] visible = [seen.LibraryId];
+        var account = await SeedAccountAsync(hasAllLibraries: false);
+        await (await GetAsync<ILibraryAccessStore>()).ReplaceAsync(account.Id, visible, Cancel);
+        var catalog = await database.GetMusicAsync<IMusicCatalogQueries>(Cancel);
 
         // Act
         var (artists, artistTotal) = await queries.ListArtistsAsync(new ArtistQuery(visible) { AlbumArtistsOnly = true }, Cancel);
@@ -47,9 +51,11 @@ public abstract class MusicQueriesContract(MusicTestDatabase database) : Reposit
         var artist = await queries.GetArtistAsync(seen.AlbumArtist, visible, Cancel);
         var hiddenArtist = await queries.GetArtistAsync(hidden.AlbumArtist, visible, Cancel);
         var (none, noneTotal) = await queries.ListAlbumsAsync(new AlbumQuery([]), Cancel);
+        var artistItems = await catalog.FindItemIdsByArtistsAsync(account.Profiles[0].Id, [seen.AlbumArtist, seen.Conductor, hidden.AlbumArtist], Cancel);
 
         // Assert
         (artistTotal, albumTotal, noneTotal).Should().Be((1, 2, 0));
+        artistItems.Should().BeEquivalentTo([seen.Album, seen.First, seen.Second]);
         artists.Should().ContainSingle().Which.Should().Match<ArtistDto>(each => each.Name == "Čarobnjak" && each.AlbumCount == 1 && each.LibraryId == seen.LibraryId);
         searched.Select(each => each.Name).Should().Equal("Čarobnjak");
         byYear.Select(album => album.Year).Should().Equal(2001, 1999);

@@ -39,6 +39,19 @@ internal static class SqliteMusicQuerySql
         SelectGenres = Rewrite(postgres.SelectGenres),
         SelectDiscs = Rewrite(postgres.SelectDiscs),
         SelectAlbumTracks = Rewrite(postgres.SelectAlbumTracks),
+        SelectItemIdsByArtists = """
+            SELECT i.id
+            FROM media_items AS i
+            WHERE i.library_id IN (SELECT value FROM json_each(@LibraryIds))
+              AND ((i.kind = 'album' AND EXISTS (
+                        SELECT 1 FROM plugin_music_album_artists AS aa
+                        JOIN plugin_music_artists AS ar ON ar.id = aa.artist_id AND ar.library_id = i.library_id
+                        WHERE aa.album_id = i.id AND aa.artist_id IN (SELECT value FROM json_each(@ArtistIds))))
+                OR (i.kind = 'track' AND EXISTS (
+                        SELECT 1 FROM plugin_music_track_artists AS ta
+                        JOIN plugin_music_artists AS ar ON ar.id = ta.artist_id AND ar.library_id = i.library_id
+                        WHERE ta.track_id = i.id AND ta.role IN ('artist', 'albumArtist') AND ta.artist_id IN (SELECT value FROM json_each(@ArtistIds)))))
+            """,
         SelectTracks = Rewrite(postgres.SelectTracks),
         SelectTrackArtists = Rewrite(postgres.SelectTrackArtists),
         SelectGenreCounts = Rewrite(postgres.SelectGenreCounts),

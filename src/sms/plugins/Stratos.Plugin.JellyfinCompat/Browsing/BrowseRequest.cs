@@ -18,17 +18,31 @@ internal static class BrowseRequest
     /// <summary>The most items one answer holds.</summary>
     public const int MaxLimit = 1000;
 
-    /// <summary>The kinds the compat API shows; the other plugins' kinds (tracks, books) do not appear to Jellyfin clients yet.</summary>
+    /// <summary>The default kinds for video browse routes.</summary>
     public static readonly IReadOnlyList<ItemKind> VideoKinds = [ItemKind.Movie, ItemKind.Series, ItemKind.Season, ItemKind.Episode];
+
+    /// <summary>Reads the optional prefix and bounds on the folded sort name.</summary>
+    /// <param name="query">The query string.</param>
+    /// <returns>The name filter, or <see langword="null"/> if an input is invalid.</returns>
+    public static BrowseNameFilter? NameFilter(IQueryCollection query)
+    {
+        var prefix = query["NameStartsWith"].ToString();
+        var upper = query["NameLessThan"].ToString();
+        var lower = query["NameStartsWithOrGreater"].ToString();
+        return BrowseNameFilter.IsValid(prefix) && BrowseNameFilter.IsValid(upper) && BrowseNameFilter.IsValid(lower)
+            ? new BrowseNameFilter(prefix, upper, lower)
+            : null;
+    }
 
     /// <summary>Builds the query of <c>/Items</c> and <c>/Users/{id}/Items</c>.</summary>
     /// <param name="query">The query string.</param>
     /// <param name="profileId">The signed-in profile.</param>
+    /// <param name="nameFilter">The validated name filter.</param>
     /// <returns>The query, or <see langword="null"/> when nothing can match (an unknown type).</returns>
-    public static BrowseQuery? Items(IQueryCollection query, Guid profileId)
+    public static BrowseQuery? Items(IQueryCollection query, Guid profileId, BrowseNameFilter nameFilter)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var kinds = Kinds(query, VideoKinds);
+        var kinds = Kinds(query, query.ContainsKey("ArtistIds") ? [ItemKind.Album, ItemKind.Track] : VideoKinds);
         if (kinds is null)
         {
             return null;
@@ -55,11 +69,11 @@ internal static class BrowseRequest
             Kinds = kinds,
             Ids = [.. parsedIds.Where(id => id is not null).Select(id => id!.Value)],
             SearchTerm = query["SearchTerm"].ToString() is { Length: > 0 } term ? term : null,
+            NameFilter = nameFilter,
             Sort = Sort(query),
-            Favorite = WantsFavorites(query) ? true : null,
+            InWatchlist = FavoriteFilter(query),
             Played = Played(query),
             Resumable = HasFilter(query, "IsResumable"),
-            Genres = [.. PipeList(query, "Genres")],
             Years = [.. List(query, "Years").Select(year => int.TryParse(year, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed : (int?)null).Where(year => year is not null).Select(year => year!.Value)],
             StartIndex = Int(query, "StartIndex") is > 0 and var start ? start : 0,
             Limit = Limit(query, null),
@@ -150,6 +164,21 @@ internal static class BrowseRequest
         return [.. query[name].SelectMany(value => (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))];
     }
 
+    /// <summary>Reads whether the client requested the original title on a list.</summary>
+    /// <param name="query">The query string.</param>
+    /// <returns>Whether <c>Fields</c> names <c>OriginalTitle</c>.</returns>
+    public static bool WantsOriginalTitle(IQueryCollection query) =>
+        List(query, "Fields").Contains("OriginalTitle", StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Reads whether the client asked for the list total. Omission keeps the count enabled.</summary>
+    /// <param name="query">The query string.</param>
+    /// <returns>Whether to count all matching items.</returns>
+    public static bool IncludeTotalRecordCount(IQueryCollection query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return !bool.TryParse(query["EnableTotalRecordCount"].ToString(), out var enabled) || enabled;
+    }
+
     /// <summary>Reads a boolean parameter.</summary>
     /// <param name="query">The query string.</param>
     /// <param name="name">The parameter name.</param>
@@ -180,14 +209,15 @@ internal static class BrowseRequest
         return System.Guid.TryParse(query[name].ToString(), out var value) ? value : null;
     }
 
-    /// <summary>Reads the <c>GenreIds</c> parameter.</summary>
+    /// <summary>Reads UUIDs from a comma- or pipe-delimited filter.</summary>
     /// <param name="query">The query string.</param>
-    /// <returns>The identifiers; empty when the parameter is missing. Entries that are no identifier are dropped.</returns>
-    public static IReadOnlyList<Guid> GenreIds(IQueryCollection query)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        return [.. PipeList(query, "GenreIds").Select(id => System.Guid.TryParse(id, out var parsed) ? parsed : (Guid?)null).Where(id => id is not null).Select(id => id!.Value)];
-    }
+    /// <param name="name">The filter parameter.</param>
+    /// <returns>The distinct valid, non-empty identifiers.</returns>
+    public static IReadOnlyList<Guid> IdList(IQueryCollection query, string name) =>
+        [.. PipeList(query, name)
+            .Select(id => System.Guid.TryParse(id, out var value) ? value : System.Guid.Empty)
+            .Where(id => id != System.Guid.Empty)
+            .Distinct()];
 
     /// <summary>Reads a list Jellyfin separates with <c>|</c> (genres); a comma is accepted as well when no <c>|</c> is present.</summary>
     /// <param name="query">The query string.</param>
@@ -199,8 +229,15 @@ internal static class BrowseRequest
         return [.. query[name].SelectMany(value => (value ?? string.Empty).Split((value ?? string.Empty).Contains('|', StringComparison.Ordinal) ? '|' : ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))];
     }
 
-    private static bool WantsFavorites(IQueryCollection query) =>
-        Flag(query, "IsFavorite") || HasFilter(query, "IsFavorite");
+    /// <summary>Reads the Jellyfin favourite filter as a native watchlist filter.</summary>
+    /// <param name="query">The query string.</param>
+    /// <returns>Whether to require or exclude a favourite, or <see langword="null"/> for either.</returns>
+    public static bool? FavoriteFilter(IQueryCollection query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return HasFilter(query, "IsFavorite") ? true
+            : bool.TryParse(query["IsFavorite"].ToString(), out var favorite) ? favorite : null;
+    }
 
     private static bool HasFilter(IQueryCollection query, string filter) =>
         List(query, "Filters").Any(entry => entry.Equals(filter, StringComparison.OrdinalIgnoreCase));
@@ -220,6 +257,8 @@ internal static class BrowseRequest
         "season" => [ItemKind.Season],
         "episode" => [ItemKind.Episode],
         "video" => [ItemKind.Movie, ItemKind.Episode],
+        "musicalbum" => [ItemKind.Album],
+        "audio" => [ItemKind.Track],
         _ => [],
     };
 }

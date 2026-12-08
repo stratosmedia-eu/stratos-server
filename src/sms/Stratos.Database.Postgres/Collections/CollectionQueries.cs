@@ -74,15 +74,37 @@ internal sealed class CollectionQueries(IDbConnectionFactory db) : ICollectionQu
             throw new ArgumentException("The page request is out of range. Validate or normalize it first.", nameof(page));
         }
 
-        var parameters = new { ProfileId = profileId, IsServerAdmin = isServerAdmin, page.PageSize, page.Offset };
+        var (items, total) = await ListAsync(profileId, isServerAdmin, page.Offset, page.PageSize, includeTotalCount: true, cancellationToken).ConfigureAwait(false);
+        return PagedResult.Create(items, page, total);
+    }
+
+    /// <inheritdoc/>
+    public async Task<(IReadOnlyList<CollectionDto> Items, int TotalCount)> ListAsync(
+        Guid profileId, bool isServerAdmin, long offset, int limit, bool includeTotalCount, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        if (limit == 0 && !includeTotalCount)
+        {
+            return ([], 0);
+        }
+
+        var parameters = new { ProfileId = profileId, IsServerAdmin = isServerAdmin, PageSize = limit, Offset = offset };
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var total = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-            $"SELECT count(*) FROM ({Seen}) AS v WHERE {Visible}", parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        var total = includeTotalCount
+            ? await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                $"SELECT count(*) FROM ({Seen}) AS v WHERE {Visible}", parameters, cancellationToken: cancellationToken)).ConfigureAwait(false)
+            : 0;
+        if (limit == 0)
+        {
+            return ([], checked((int)total));
+        }
+
         var rows = await connection.QueryAsync<CollectionSummaryRow>(new CommandDefinition(
             $"""SELECT v.* FROM ({Seen}) AS v WHERE {Visible} ORDER BY v.sort_name COLLATE "und-x-icu", v.id LIMIT @PageSize OFFSET @Offset""",
             parameters,
             cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return PagedResult.Create<CollectionDto>([.. rows.Select(row => row.ToDto())], page, checked((int)total));
+        return ([.. rows.Select(row => row.ToDto())], checked((int)total));
     }
 
     /// <inheritdoc/>

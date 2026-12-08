@@ -8,8 +8,10 @@ using Microsoft.AspNetCore.Http;
 using Stratos.Core.Collections;
 using Stratos.Core.Collections.Queries;
 using Stratos.Core.Items.Queries;
+using Stratos.Core.Items.Texts;
 using Stratos.Core.Server;
 using Stratos.Core.Trickplay;
+using Stratos.Core.Watchlist.Commands;
 using Stratos.Plugin.JellyfinCompat.Json;
 using Stratos.Plugin.JellyfinCompat.Model;
 using Stratos.Sdk;
@@ -41,13 +43,17 @@ namespace Stratos.Plugin.JellyfinCompat.Browsing;
 /// <param name="browse">Loads items by id.</param>
 /// <param name="server">The server's id.</param>
 /// <param name="trickplay">Reads sprites when the client requests the field on collection members.</param>
+/// <param name="watchlist">Reads the asking profile's watchlist for favourite filters.</param>
+/// <param name="texts">Reads the original titles of the current page when requested.</param>
 internal sealed class CollectionBrowser(
     ICollectionQueries collections,
     ICollectionAutomationStore settings,
     IMediaItemQueries libraryItems,
     IItemBrowseQueries browse,
     IServerDescription server,
-    ITrickplayReader trickplay)
+    ITrickplayReader trickplay,
+    WatchlistHandler watchlist,
+    IItemTextStore texts)
 {
     private const int PageSize = PageRequest.MaxPageSize;
 
@@ -59,7 +65,7 @@ internal sealed class CollectionBrowser(
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns><c>true</c> when at least one collection is listed for it.</returns>
     public async Task<bool> HasCollectionsAsync(Guid profileId, CancellationToken cancellationToken) =>
-        (await collections.ListAsync(profileId, false, new PageRequest(1, 1), cancellationToken).ConfigureAwait(false)).TotalItems > 0;
+        (await collections.ListAsync(profileId, false, 0, 1, includeTotalCount: false, cancellationToken).ConfigureAwait(false)).Items.Count > 0;
 
     /// <summary>Maps one collection for <c>GET /Items/{id}</c>.</summary>
     /// <param name="id">The collection.</param>
@@ -97,32 +103,45 @@ internal sealed class CollectionBrowser(
 
     /// <summary>Answers <c>/Items</c> when the request is about collections: the BoxSets, the titles of one, or a collapsed library list.</summary>
     /// <param name="query">The query string.</param>
-    /// <param name="profileId">The asking profile.</param>
+    /// <param name="filters">The profile and title filters for collection members.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>The answer, or <c>null</c> when the request is an ordinary item list.</returns>
-    public async Task<IResult?> TryListAsync(IQueryCollection query, Guid profileId, CancellationToken cancellationToken)
+    public async Task<IResult?> TryListAsync(
+        IQueryCollection query, BrowseQuery filters,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var startIndex = BrowseRequest.Int(query, "StartIndex") is > 0 and var start ? start : 0;
         var limit = BrowseRequest.Limit(query, null) ?? BrowseRequest.MaxLimit;
         var parent = BrowseRequest.Guid(query, "ParentId");
         var include = BrowseRequest.List(query, "IncludeItemTypes");
+        var includeTotalCount = BrowseRequest.IncludeTotalRecordCount(query);
+        var profileId = filters.ProfileId;
+        var nameFilter = filters.NameFilter;
+        var hasTitleFilter = HasTitleFilter(filters);
 
         if (include.Contains("BoxSet", StringComparer.OrdinalIgnoreCase) || parent == ViewId)
         {
-            if (IsMixedBoxSetRequest(query))
+            if (hasTitleFilter || IsMixedBoxSetRequest(query))
             {
-                // BoxSets and titles together (a search of every type, GAPS #153): the endpoint merges both lists.
+                // These filters apply to titles. The endpoint combines mixed searches without these filters.
                 return null;
             }
 
-            if (SearchTerm(query) is { } term)
+            if (BrowseRequest.FavoriteFilter(query) == true)
             {
-                var matching = await SearchBoxSetsAsync(profileId, term, cancellationToken).ConfigureAwait(false);
-                return Results.Json(new QueryResult<BaseItemDto>([.. matching.Skip(startIndex).Take(limit)], matching.Count, startIndex), CompatJson.Options);
+                return Results.Json(new QueryResult<BaseItemDto>([], 0, startIndex), CompatJson.Options);
             }
 
-            return await ListBoxSetsAsync(profileId, startIndex, limit, cancellationToken).ConfigureAwait(false);
+            var term = SearchTerm(query);
+            if (term is not null || !nameFilter.IsEmpty)
+            {
+                var matching = await SearchBoxSetsAsync(profileId, term, nameFilter, cancellationToken).ConfigureAwait(false);
+                return Results.Json(new QueryResult<BaseItemDto>(
+                    [.. matching.Skip(startIndex).Take(limit)], includeTotalCount ? matching.Count : 0, startIndex), CompatJson.Options);
+            }
+
+            return await ListBoxSetsAsync(profileId, startIndex, limit, includeTotalCount, cancellationToken).ConfigureAwait(false);
         }
 
         if (parent is not { } parentId)
@@ -132,11 +151,20 @@ internal sealed class CollectionBrowser(
 
         if (await collections.GetAsync(parentId, profileId, false, cancellationToken).ConfigureAwait(false) is not null)
         {
-            return await ListMembersAsync(query, parentId, profileId, startIndex, limit, cancellationToken).ConfigureAwait(false);
+            return await ListMembersAsync(query, parentId, startIndex, limit, filters, cancellationToken).ConfigureAwait(false);
         }
 
-        return await TryCollapseAsync(query, parentId, profileId, startIndex, limit, cancellationToken).ConfigureAwait(false);
+        return hasTitleFilter || !nameFilter.IsEmpty
+            ? null
+            : await TryCollapseAsync(query, parentId, profileId, startIndex, limit, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Tests whether a filter applies to titles rather than collection records.</summary>
+    /// <param name="filters">The requested title filters.</param>
+    /// <returns>Whether collections must stay out of the results.</returns>
+    public static bool HasTitleFilter(BrowseQuery filters) =>
+        filters.Studios.Count > 0 || filters.PersonIds.Count > 0 || filters.Genres.Count > 0
+        || filters.OfficialRatings.Count > 0 || filters.ProviderIds.Count > 0 || filters.Ids.Count > 0;
 
     /// <summary>
     /// Tells whether a request asks for BoxSets and titles together (<c>IncludeItemTypes=Movie,Series,BoxSet,…</c>), as the
@@ -158,17 +186,19 @@ internal sealed class CollectionBrowser(
     /// </summary>
     /// <param name="profileId">The asking profile.</param>
     /// <param name="term">The search term, or <c>null</c> for every collection.</param>
+    /// <param name="nameFilter">The requested sort-name prefix and bounds.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>The mapped BoxSets.</returns>
-    public async Task<IReadOnlyList<BaseItemDto>> SearchBoxSetsAsync(Guid profileId, string? term, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<BaseItemDto>> SearchBoxSetsAsync(Guid profileId, string? term, BrowseNameFilter nameFilter, CancellationToken cancellationToken)
     {
         var wanted = string.IsNullOrWhiteSpace(term) ? null : term.Trim();
         List<CollectionDto> found = [];
-        for (var page = 1; ; page++)
+        for (var offset = 0L; ; offset += PageSize)
         {
-            var result = await collections.ListAsync(profileId, false, new PageRequest(page, PageSize), cancellationToken).ConfigureAwait(false);
-            found.AddRange(wanted is null ? result.Items : result.Items.Where(collection => CultureInfo.InvariantCulture.CompareInfo.IndexOf(collection.Name, wanted, CompareOptions.IgnoreCase) >= 0));
-            if (result.Items.Count < PageSize || page * PageSize >= result.TotalItems)
+            var (items, _) = await collections.ListAsync(profileId, false, offset, PageSize, includeTotalCount: false, cancellationToken).ConfigureAwait(false);
+            found.AddRange(items.Where(collection => nameFilter.Matches(collection.SortName)
+                && (wanted is null || CultureInfo.InvariantCulture.CompareInfo.IndexOf(collection.Name, wanted, CompareOptions.IgnoreCase) >= 0)));
+            if (items.Count < PageSize)
             {
                 break;
             }
@@ -182,30 +212,41 @@ internal sealed class CollectionBrowser(
     private static string? SearchTerm(IQueryCollection query) =>
         query["SearchTerm"].ToString() is var term && !string.IsNullOrWhiteSpace(term) ? term.Trim() : null;
 
-    private async Task<IResult> ListBoxSetsAsync(Guid profileId, int startIndex, int limit, CancellationToken cancellationToken)
+    private async Task<IResult> ListBoxSetsAsync(Guid profileId, int startIndex, int limit, bool includeTotalCount, CancellationToken cancellationToken)
     {
-        var (found, total) = await PageAsync(
-            startIndex,
-            limit,
-            async (page, token) =>
-            {
-                var result = await collections.ListAsync(profileId, false, new PageRequest(page, PageSize), token).ConfigureAwait(false);
-                return (result.Items, result.TotalItems);
-            },
-            cancellationToken).ConfigureAwait(false);
+        var (found, total) = await collections.ListAsync(profileId, false, startIndex, limit, includeTotalCount, cancellationToken).ConfigureAwait(false);
         var images = await ImagesAsync([.. found.Select(collection => collection.Id)], cancellationToken).ConfigureAwait(false);
         var mapper = Mapper();
         return Results.Json(new QueryResult<BaseItemDto>([.. found.Select(collection => mapper.MapCollection(collection, images, ViewId))], total, startIndex), CompatJson.Options);
     }
 
-    private async Task<IResult> ListMembersAsync(IQueryCollection query, Guid collectionId, Guid profileId, int startIndex, int limit, CancellationToken cancellationToken)
+    private async Task<IResult> ListMembersAsync(
+        IQueryCollection query, Guid collectionId, int startIndex, int limit, BrowseQuery filters, CancellationToken cancellationToken)
     {
+        var profileId = filters.ProfileId;
         var ids = await collections.ListItemIdsAsync(collectionId, profileId, cancellationToken).ConfigureAwait(false);
-        var slice = ids.Skip(startIndex).Take(limit).ToArray();
-        var items = await LoadAsync(slice, profileId, cancellationToken).ConfigureAwait(false);
-        var ordered = slice.Where(items.ContainsKey).Select(id => items[id]).ToArray();
-        await CompatTrickplayInfo.AddRequestedInfoAsync(ordered, query, trickplay, cancellationToken).ConfigureAwait(false);
-        return Results.Json(new QueryResult<BaseItemDto>(ordered, ids.Count, startIndex), CompatJson.Options);
+        if (BrowseRequest.FavoriteFilter(query) is { } favorite)
+        {
+            var listed = await watchlist.ContainsAsync(profileId, ids, cancellationToken).ConfigureAwait(false);
+            ids = [.. ids.Where(id => listed.Contains(id) == favorite)];
+        }
+
+        if (filters.Ids.Count > 0)
+        {
+            var requested = filters.Ids.ToHashSet();
+            ids = [.. ids.Where(requested.Contains)];
+        }
+
+        // Match members before paging to preserve the collection order and its filtered total.
+        var filtered = HasTitleFilter(filters) || !filters.NameFilter.IsEmpty;
+        var candidates = filtered ? ids.ToArray() : ids.Skip(startIndex).Take(limit).ToArray();
+        var items = await LoadAsync(candidates, query, filters, cancellationToken).ConfigureAwait(false);
+        var ordered = candidates.Where(items.ContainsKey);
+        var page = filtered ? ordered.Skip(startIndex).Take(limit) : ordered;
+        var mapped = page.Select(id => items[id]).ToArray();
+        await CompatTrickplayInfo.AddRequestedInfoAsync(mapped, query, trickplay, cancellationToken).ConfigureAwait(false);
+        var total = BrowseRequest.IncludeTotalRecordCount(query) ? (filtered ? items.Count : ids.Count) : 0;
+        return Results.Json(new QueryResult<BaseItemDto>(mapped, total, startIndex), CompatJson.Options);
     }
 
     private async Task<IResult?> TryCollapseAsync(IQueryCollection query, Guid libraryId, Guid profileId, int startIndex, int limit, CancellationToken cancellationToken)
@@ -215,17 +256,10 @@ internal sealed class CollectionBrowser(
             return null;
         }
 
-        var (entries, total) = await PageAsync(
-            startIndex,
-            limit,
-            async (page, token) =>
-            {
-                var result = await libraryItems.ListByLibraryAsync(libraryId, profileId, new PageRequest(page, PageSize), token).ConfigureAwait(false);
-                return (result.Items, result.TotalItems);
-            },
-            cancellationToken).ConfigureAwait(false);
+        var (entries, total) = await libraryItems.ListByLibraryAsync(
+            libraryId, profileId, startIndex, limit, BrowseRequest.IncludeTotalRecordCount(query), cancellationToken).ConfigureAwait(false);
         var itemIds = entries.Where(entry => entry.Kind != ItemKind.Collection).Select(entry => entry.Id).ToArray();
-        var items = await LoadAsync(itemIds, profileId, cancellationToken).ConfigureAwait(false);
+        var items = await LoadAsync(itemIds, query, new BrowseQuery { ProfileId = profileId }, cancellationToken).ConfigureAwait(false);
         var collectionIds = entries.Where(entry => entry.Kind == ItemKind.Collection).Select(entry => entry.Id).ToArray();
         var images = await ImagesAsync(collectionIds, cancellationToken).ConfigureAwait(false);
         var mapper = Mapper();
@@ -266,7 +300,7 @@ internal sealed class CollectionBrowser(
             || query["SearchTerm"].ToString().Length > 0
             || BrowseRequest.List(query, "Ids").Count > 0
             || BrowseRequest.List(query, "Filters").Count > 0
-            || BrowseRequest.Flag(query, "IsFavorite")
+            || BrowseRequest.FavoriteFilter(query) is not null
             || await settings.GetSettingsAsync(libraryId, cancellationToken).ConfigureAwait(false) is not { Collapse: true })
         {
             return false;
@@ -277,16 +311,30 @@ internal sealed class CollectionBrowser(
             || (await browse.ListViewsAsync(profileId, cancellationToken).ConfigureAwait(false)).FirstOrDefault(view => view.Id == libraryId) is { HasSeries: false };
     }
 
-    private async Task<Dictionary<Guid, BaseItemDto>> LoadAsync(Guid[] ids, Guid profileId, CancellationToken cancellationToken)
+    private async Task<Dictionary<Guid, BaseItemDto>> LoadAsync(
+        Guid[] ids, IQueryCollection query, BrowseQuery filters,
+        CancellationToken cancellationToken)
     {
         if (ids.Length == 0)
         {
             return [];
         }
 
-        var page = await browse.QueryAsync(new BrowseQuery { ProfileId = profileId, Recursive = true, Ids = ids, Kinds = BrowseRequest.VideoKinds }, cancellationToken).ConfigureAwait(false);
+        var page = await browse.QueryAsync(
+            filters with
+            {
+                Recursive = true,
+                Ids = ids,
+                Kinds = BrowseRequest.VideoKinds,
+                IncludeTotalCount = false,
+                IncludeFolderTags = false,
+            }, cancellationToken).ConfigureAwait(false);
+        var originalTitle = BrowseRequest.WantsOriginalTitle(query);
+        var stored = originalTitle && page.Items.Count > 0
+            ? await texts.ListAsync([.. page.Items.Select(item => item.Id)], cancellationToken).ConfigureAwait(false)
+            : null;
         var mapper = Mapper();
-        return page.Items.ToDictionary(item => item.Id, item => mapper.Map(item));
+        return page.Items.ToDictionary(item => item.Id, item => mapper.Map(item, texts: stored, withOriginalTitle: originalTitle));
     }
 
     private async Task<ItemImages> ImagesAsync(IReadOnlyList<Guid> collectionIds, CancellationToken cancellationToken)
@@ -298,36 +346,6 @@ internal sealed class CollectionBrowser(
         }
 
         return new ItemImages(all);
-    }
-
-    // The entries from startIndex, limit of them, from pages of PageSize; the total is the list's own.
-    private static async Task<(IReadOnlyList<T> Items, int Total)> PageAsync<T>(
-        int startIndex,
-        int limit,
-        Func<int, CancellationToken, Task<(IReadOnlyList<T> Items, int Total)>> read,
-        CancellationToken cancellationToken)
-    {
-        if (limit == 0)
-        {
-            return ([], (await read(1, cancellationToken).ConfigureAwait(false)).Total);
-        }
-
-        var found = new List<T>();
-        var total = 0;
-        var first = (startIndex / PageSize) + 1;
-        var last = ((startIndex + limit - 1) / PageSize) + 1;
-        for (var page = first; page <= last; page++)
-        {
-            var (items, count) = await read(page, cancellationToken).ConfigureAwait(false);
-            total = count;
-            found.AddRange(items);
-            if (items.Count < PageSize)
-            {
-                break;
-            }
-        }
-
-        return ([.. found.Skip(startIndex - ((first - 1) * PageSize)).Take(limit)], total);
     }
 
     private BaseItemMapper Mapper() => new(server.Id.ToString("N", System.Globalization.CultureInfo.InvariantCulture));

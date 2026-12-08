@@ -49,6 +49,59 @@ public abstract class ItemFacetQueriesContract(TestDatabase database) : Reposito
         series.Should().BeEmpty();
     }
 
+    /// <summary>Verifies deduplicated visible studio counts, filters, paging and OR browse on both providers.</summary>
+    [Fact]
+    public async Task ListStudiosAsync_VisibleTitles_CountsDistinctItemsAndFiltersBrowse()
+    {
+        var facets = await GetAsync<IItemFacetQueries>();
+        var browse = await GetAsync<IItemBrowseQueries>();
+        var repository = await GetAsync<IMediaItemRepository>();
+        var account = await SeedAccountAsync(hasAllLibraries: false);
+        var visible = await SeedLibraryAsync();
+        var shows = await SeedLibraryAsync(content: Stratos.Sdk.Libraries.LibraryContent.Series);
+        var hidden = await SeedLibraryAsync();
+        await (await GetAsync<ILibraryAccessStore>()).ReplaceAsync(account.Id, [visible.Id, shows.Id], Cancel);
+
+        var first = await AddTitleAsync(visible.Id, ItemKind.Movie, "First", "Atlas", "Bowery");
+        await AddTitleAsync(visible.Id, ItemKind.Movie, "Second", "atlas");
+        var series = await AddTitleAsync(shows.Id, ItemKind.Series, "Series", "Zenith");
+        await AddTitleAsync(hidden.Id, ItemKind.Movie, "Hidden", "Atlas", "Secret");
+        var profile = account.Profiles[0].Id;
+        var query = new StudioBrowseQuery { ProfileId = profile };
+
+        var all = await facets.ListStudiosAsync(query, Cancel);
+        var page = await facets.ListStudiosAsync(query with { StartIndex = 1, Limit = 1 }, Cancel);
+        var pastEnd = await facets.ListStudiosAsync(query with { StartIndex = 20, Limit = 1 }, Cancel);
+        var library = await facets.ListStudiosAsync(query with { ParentId = visible.Id }, Cancel);
+        var selectedKind = await facets.ListStudiosAsync(query with { Kinds = [ItemKind.Series] }, Cancel);
+        var search = await facets.ListStudiosAsync(query with { SearchTerm = " BOW ", IncludeTotalCount = false }, Cancel);
+        var invisible = await facets.ListStudiosAsync(query with { ParentId = hidden.Id }, Cancel);
+        var filtered = await browse.QueryAsync(
+            new BrowseQuery { ProfileId = profile, Recursive = true, Studios = [" bowery ", "zenith", "Secret"] }, Cancel);
+
+        all.Items.Should().Equal(new StudioCount("Atlas", 2), new StudioCount("Bowery", 1), new StudioCount("Zenith", 1));
+        all.TotalCount.Should().Be(3);
+        page.Items.Should().Equal(new StudioCount("Bowery", 1));
+        page.TotalCount.Should().Be(3);
+        pastEnd.Items.Should().BeEmpty();
+        pastEnd.TotalCount.Should().Be(3);
+        library.Items.Should().Equal(new StudioCount("Atlas", 2), new StudioCount("Bowery", 1));
+        selectedKind.Items.Should().Equal(new StudioCount("Zenith", 1));
+        search.Items.Should().Equal(new StudioCount("Bowery", 1));
+        search.TotalCount.Should().Be(0);
+        invisible.Items.Should().BeEmpty();
+        filtered.Items.Select(item => item.Id).Should().Equal(first.Id, series.Id);
+        filtered.TotalCount.Should().Be(2);
+
+        async Task<MediaItem> AddTitleAsync(Guid libraryId, ItemKind kind, string title, params string[] studios)
+        {
+            var details = MediaItemDetails.Create(studios: studios, networks: ["Network Only"]).Value;
+            var item = MediaItem.Create(Guid.CreateVersion7(), libraryId, kind, title, _fetched, details: details).Value;
+            (await repository.AddAsync(item, Cancel)).IsSuccess.Should().BeTrue();
+            return item;
+        }
+    }
+
     /// <summary>Verifies the filter sheet values: genres with counts, years newest first, certifications, below a library or an item, and nothing of a hidden library.</summary>
     [Fact]
     public async Task ListFiltersAsync_BelowParent_ReturnsGenresYearsAndRatingsOfVisibleItems()

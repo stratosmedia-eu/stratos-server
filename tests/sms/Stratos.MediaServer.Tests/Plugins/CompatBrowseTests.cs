@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) Stratos Contributors. See LICENSE in the project root.
 
-using System.Net;
-using System.Net.Sockets;
-using System.Text;
-using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Stratos.Core.Accounts;
+using Microsoft.Extensions.Logging;
 using Stratos.Core.Accounts.Commands;
-using Stratos.Core.Items;
+using Stratos.Core.Accounts;
 using Stratos.Core.Items.Texts;
+using Stratos.Core.Items;
 using Stratos.Core.Libraries;
 using Stratos.Core.Playback;
 using Stratos.MediaServer.Tests.Auth;
-using Stratos.Sdk;
+using Stratos.Plugin.Music.Data;
+using Stratos.Plugin.Music.Model;
 using Stratos.Sdk.Auth;
 using Stratos.Sdk.Libraries;
+using Stratos.Sdk.Music;
 using Stratos.Sdk.Playback;
+using Stratos.Sdk;
+using System.Net.Sockets;
+using System.Net;
+using System.Text.Json;
+using System.Text;
 
 namespace Stratos.MediaServer.Tests.Plugins;
 
@@ -99,6 +103,71 @@ public sealed class CompatBrowseTests
         data.GetProperty("Key").GetString().Should().NotBeNullOrEmpty();
         data.GetProperty("ItemId").GetString().Should().Be(movie.GetProperty("Id").GetString());
         (data.GetProperty("PlaybackPositionTicks").GetInt64(), data.GetProperty("Played").GetBoolean(), data.GetProperty("IsFavorite").GetBoolean()).Should().Be((0, false, false));
+    }
+
+    /// <summary>Verifies a 300-item page preserves its content when the caller skips the total and requests original titles.</summary>
+    [Fact]
+    public async Task Items_CountDisabledAndOriginalTitle_ReturnsTheSameLargePage()
+    {
+        // Arrange
+        await using var host = await CompatHost.StartAsync();
+        var token = await host.TokenAsync(AdminSignIn.Email, AdminSignIn.Password);
+        await using var scope = host.Running.App.Services.CreateAsyncScope();
+        var items = scope.ServiceProvider.GetRequiredService<IMediaItemRepository>();
+        var texts = scope.ServiceProvider.GetRequiredService<IItemTextStore>();
+        await texts.SetAsync(new ItemTexts(host.Arrival.Id, null, null, "Story of Your Life", null, [], "test", _added), Cancel);
+        for (var index = 0; index < 299; index++)
+        {
+            var item = MediaItem.Create(Guid.CreateVersion7(), host.Films.Id, ItemKind.Movie, $"Walk {index:D3}", _added).Value;
+            (await items.AddAsync(item, Cancel)).IsSuccess.Should().BeTrue();
+        }
+
+        var route = $"/Items?ParentId={host.Films.Id:N}&IncludeItemTypes=Movie&Recursive=true";
+
+        // Act
+        var counted = await host.GetJsonAsync(route + "&Limit=300&Fields=OriginalTitle", token);
+        var uncounted = await host.GetJsonAsync(route + "&Limit=300&Fields=OriginalTitle&EnableTotalRecordCount=false", token);
+        var withoutField = await host.GetJsonAsync(route + "&Limit=1&Fields=Overview", token);
+
+        // Assert
+        counted.GetProperty("TotalRecordCount").GetInt32().Should().Be(301);
+        uncounted.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
+        uncounted.GetProperty("Items").GetArrayLength().Should().Be(300);
+        uncounted.GetProperty("Items").GetRawText().Should().Be(counted.GetProperty("Items").GetRawText());
+        uncounted.GetProperty("Items")[0].GetProperty("OriginalTitle").GetString().Should().Be("Story of Your Life");
+        withoutField.GetProperty("Items")[0].TryGetProperty("OriginalTitle", out _).Should().BeFalse();
+    }
+
+    /// <summary>Verifies the three Jellyfin A–Z filters and the user-scoped alias use the same visible results.</summary>
+    [Fact]
+    public async Task Items_NameBounds_UseFoldedSortTitlesBeforePaging()
+    {
+        await using var host = await CompatHost.StartAsync();
+        var token = await host.TokenAsync(AdminSignIn.Email, AdminSignIn.Password);
+        await using var scope = host.Running.App.Services.CreateAsyncScope();
+        var items = scope.ServiceProvider.GetRequiredService<IMediaItemRepository>();
+        foreach (var title in new[] { "Élite", "12 Monkeys" })
+        {
+            var item = MediaItem.Create(Guid.CreateVersion7(), host.Films.Id, ItemKind.Movie, title, _added).Value;
+            (await items.AddAsync(item, Cancel)).IsSuccess.Should().BeTrue();
+        }
+
+        var url = $"?ParentId={host.Films.Id:N}&IncludeItemTypes=Movie&NameStartsWith=e&Limit=1";
+        var exact = await host.GetJsonAsync("/Items" + url, token);
+        var alias = await host.GetJsonAsync($"/Users/{host.AdminProfileId:N}/Items" + url, token);
+        alias.GetRawText().Should().Be(exact.GetRawText());
+        exact.GetProperty("TotalRecordCount").GetInt32().Should().Be(1);
+        exact.GetProperty("Items").EnumerateArray().Single().GetProperty("Name").GetString().Should().Be("Élite");
+
+        var library = $"/Items?ParentId={host.Films.Id:N}&IncludeItemTypes=Movie";
+        var nonLetters = await host.GetJsonAsync(library + "&NameLessThan=A", token);
+        nonLetters.GetProperty("Items").EnumerateArray().Single().GetProperty("Name").GetString().Should().Be("12 Monkeys");
+        var inclusive = await host.GetJsonAsync(library + "&NameStartsWithOrGreater=%C3%89lite", token);
+        inclusive.GetProperty("Items").EnumerateArray().Select(item => item.GetProperty("Name").GetString()).Should().BeEquivalentTo("Élite", "Heat");
+
+        await host.CreateGuestAsync();
+        var guest = await host.TokenAsync(GuestEmail, GuestPassword);
+        (await host.GetJsonAsync("/Items" + url, guest)).GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
     }
 
     /// <summary>Verifies that the date and production year sort keys use their respective native orders.</summary>
@@ -341,6 +410,76 @@ public sealed class CompatBrowseTests
         filters2.GetProperty("Genres")[0].GetProperty("Id").GetString().Should().Be(crimeId);
     }
 
+    /// <summary>Verifies certification and provider filters on both ports, empty invalid filters, and name-only diagnostic logging.</summary>
+    [Fact]
+    public async Task Items_RatingsAndProviderIds_AreSharedAndUnknownFilterLogsOnce()
+    {
+        using var logs = new CollectingLoggerProvider();
+        await using var host = await CompatHost.StartAsync(logs);
+        var token = await host.TokenAsync(AdminSignIn.Email, AdminSignIn.Password);
+
+        var filtered = await host.GetJsonAsync(
+            "/Items?IncludeItemTypes=Movie&OfficialRatings=pg%7Cr&AnyProviderIdEquals=IMDb.949,TMDB.949&Limit=1&HasParentalRating=private-value", token);
+        var second = await host.GetJsonAsync(
+            $"/Users/{host.AdminProfileId:N}/Items?IncludeItemTypes=Movie&OfficialRatings=R&AnyProviderIdEquals=tmdb.949&hasparentalrating=another-value", token);
+        using var native = JsonDocument.Parse(await host.Running.Client.GetStringAsync(
+            "/api/v1/items?type=movie&officialRating=PG,r&providerId=tmdb.949&pageSize=1", Cancel));
+        var empty = await host.GetJsonAsync("/Items?IncludeItemTypes=Movie&AnyProviderIdEquals=invalid", token);
+        var malformedGenre = await host.GetJsonAsync("/Items?IncludeItemTypes=Movie&GenreIds=invalid", token);
+
+        foreach (var result in new[] { filtered, second })
+        {
+            result.GetProperty("TotalRecordCount").GetInt32().Should().Be(1);
+            result.GetProperty("Items")[0].GetProperty("Name").GetString().Should().Be("Heat");
+        }
+
+        native.RootElement.GetProperty("totalItems").GetInt32().Should().Be(1);
+        native.RootElement.GetProperty("items")[0].GetProperty("title").GetString().Should().Be("Heat");
+        empty.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
+        malformedGenre.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
+        var diagnostic = logs.Entries.Should().ContainSingle(entry => entry.Category == "Stratos.Plugin.JellyfinCompat.Items"
+            && entry.Message.Contains("HasParentalRating", StringComparison.OrdinalIgnoreCase)).Subject;
+        diagnostic.Level.Should().Be(LogLevel.Debug);
+        diagnostic.Message.Should().NotContain("private-value").And.NotContain("another-value");
+    }
+
+    /// <summary>Verifies that a music artist filters both ports and that an inaccessible library returns no credits.</summary>
+    [Fact]
+    public async Task Items_ArtistIds_ReturnVisibleAlbumsAndTracks()
+    {
+        await using var host = await CompatHost.StartAsync();
+        var services = host.Running.App.Services;
+        var root = LibraryRoot.Create(Guid.CreateVersion7(), StorageKind.Local, $"/media/{Guid.NewGuid():N}").Value;
+        var library = Library.Create(Guid.CreateVersion7(), "Music", MediaType.Music, [root], "stratos.plugin.music", _added).Value;
+        (await services.GetRequiredService<ILibraryRepository>().AddAsync(library, Cancel)).IsSuccess.Should().BeTrue();
+        var items = services.GetRequiredService<IMediaItemRepository>();
+        var album = MediaItem.Create(Guid.CreateVersion7(), library.Id, ItemKind.Album, "Album", _added).Value;
+        var track = MediaItem.Create(Guid.CreateVersion7(), library.Id, ItemKind.Track, "Track", _added, album.Id,
+            rootId: root.Id, path: "track.flac").Value;
+        var decoy = MediaItem.Create(Guid.CreateVersion7(), library.Id, ItemKind.Album, "Uncredited", _added).Value;
+        foreach (var item in new[] { album, track, decoy })
+        {
+            (await items.AddAsync(item, Cancel)).IsSuccess.Should().BeTrue();
+        }
+
+        var store = services.GetRequiredService<IMusicStore>();
+        var artist = await store.EnsureArtistAsync(MusicArtist.FromCredit(Guid.CreateVersion7(), library.Id, new ArtistCredit("Artist"), _added), Cancel);
+        await store.SaveAlbumAsync(new AlbumDetails(album.Id, library.Id, "album", artist.Name) { ArtistIds = [artist.Id] }, Cancel);
+        await store.SaveTrackAsync(new TrackDetails(track.Id) { Artists = [new TrackArtist(artist.Id, ArtistRole.Artist)] }, Cancel);
+
+        var token = await host.TokenAsync(AdminSignIn.Email, AdminSignIn.Password);
+        var path = $"/Items?ArtistIds={artist.Id:N}&IncludeItemTypes=MusicAlbum,Audio&Recursive=true";
+        var filtered = await host.GetJsonAsync(path, token);
+        using var native = JsonDocument.Parse(await host.Running.Client.GetStringAsync($"/api/v1/items?artistId={artist.Id}&recursive=true", Cancel));
+        await host.CreateGuestAsync();
+        var guest = await host.TokenAsync(GuestEmail, GuestPassword);
+        var hidden = await host.GetJsonAsync(path, guest);
+
+        filtered.GetProperty("Items").EnumerateArray().Select(item => item.GetProperty("Type").GetString()).Should().Equal("MusicAlbum", "Audio");
+        native.RootElement.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()).Should().Equal(album.Id, track.Id);
+        hidden.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
+    }
+
     /// <summary>
     /// Verifies the visibility filter (D-13, JFC-03a acceptance): a profile of an account without library access sees no view,
     /// no item in any list, and answers 404 for every item of the libraries; granting one library shows exactly that one.
@@ -453,10 +592,15 @@ public sealed class CompatBrowseTests
 
         public MediaItem EpisodeS1E2 { get; private set; } = null!;
 
-        public static async Task<CompatHost> StartAsync()
+        public static async Task<CompatHost> StartAsync(ILoggerProvider? logs = null)
         {
             var port = GetFreePort();
             var host = TestHost.Create([$"--urls=http://127.0.0.1:0;http://127.0.0.1:{port}", $"--Plugins:jellyfin_compat:HttpPort={port}"]);
+            if (logs is not null)
+            {
+                host.Builder.Logging.AddProvider(logs).AddFilter("Stratos.Plugin.JellyfinCompat.Items", LogLevel.Debug);
+            }
+
             var running = await host.StartAsync(cancellationToken: Cancel);
             var server = new CompatHost(host, running, new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") });
             server.AdminProfileId = (await running.SignInAsAdminAsync(Cancel)).ProfileId!.Value;

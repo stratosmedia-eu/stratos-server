@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Microsoft.Data.Sqlite;
+using Stratos.Core.Items.Queries;
 
 namespace Stratos.Database.Sqlite;
 
@@ -29,6 +30,9 @@ internal static class SqliteText
 
     /// <summary>The SQL function that lower-cases any letter, not only ASCII ones.</summary>
     public const string LowerFunction = "stratos_lower";
+
+    /// <summary>The SQL function that folds sort titles for A–Z filters.</summary>
+    public const string SortNameFunction = "stratos_sort_name";
 
     private static readonly CompareInfo _compareInfo = CultureInfo.InvariantCulture.CompareInfo;
     private static readonly CompareInfo _croatianCompareInfo = CreateCroatianCompareInfo();
@@ -84,5 +88,6 @@ internal static class SqliteText
         connection.CreateCollation(Collation, Compare);
         connection.CreateCollation(CroatianCollation, CompareCroatian);
         connection.CreateFunction<string?, string?>(LowerFunction, ToLower, isDeterministic: true);
+        connection.CreateFunction<string, string>(SortNameFunction, BrowseNameFilter.SortKey, isDeterministic: true);
     }
 }

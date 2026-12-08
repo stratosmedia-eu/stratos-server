@@ -18,6 +18,9 @@ internal sealed record BaseItemDto(Guid Id, string Name, string ServerId, string
     /// <summary>Gets the title items are sorted by.</summary>
     public string? SortName { get; init; }
 
+    /// <summary>Gets the original title from the item's texts when the client asks for it.</summary>
+    public string? OriginalTitle { get; init; }
+
     /// <summary>Gets the kind of content of a library view ("movies", "tvshows"); none for a mixed library.</summary>
     public string? CollectionType { get; init; }
 
@@ -32,6 +35,9 @@ internal sealed record BaseItemDto(Guid Id, string Name, string ServerId, string
 
     /// <summary>Gets the number of children.</summary>
     public int? ChildCount { get; init; }
+
+    /// <summary>Gets the total number of files when the film is split into parts.</summary>
+    public int? PartCount { get; init; }
 
     /// <summary>Gets the duration in ticks.</summary>
     public long? RunTimeTicks { get; init; }

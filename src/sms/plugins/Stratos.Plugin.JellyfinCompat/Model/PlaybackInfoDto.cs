@@ -12,6 +12,9 @@ internal sealed record PlaybackInfoDto
     /// <summary>Gets where playback starts, in ticks (100 ns).</summary>
     public long? StartTimeTicks { get; init; }
 
+    /// <summary>Gets the requested media source identifier.</summary>
+    public string? MediaSourceId { get; init; }
+
     /// <summary>Gets the chosen audio stream.</summary>
     public int? AudioStreamIndex { get; init; }
 

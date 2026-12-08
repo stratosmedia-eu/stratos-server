@@ -3,9 +3,11 @@
 
 using Dapper;
 using Stratos.Core.Items;
+using Stratos.Core.Items.Queries;
 using Stratos.Core.Scanning;
 using Stratos.Sdk;
 using Stratos.Sdk.Libraries;
+using Stratos.Sdk.Playback;
 
 namespace Stratos.Core.Database.Testing.Contracts;
 
@@ -314,6 +316,18 @@ public abstract class ScanStoreContract(TestDatabase database) : RepositoryContr
         var cleared = await store.ClearPartsMissingAsync([part.Id], Cancel);
         await store.SavePartAsync(part.Id, 123, _modified.AddHours(1), Cancel);
         var saved = (await store.ListFilesAsync(root.Id, Cancel)).Single(file => file.PartId is not null);
+        var viewer = (await SeedAccountAsync()).Profiles[0].Id;
+        var browse = await GetAsync<IItemBrowseQueries>();
+        var film = await browse.GetAsync(item.Id, viewer, Cancel);
+        Assert.NotNull(film);
+        var partItem = await browse.GetAsync(part.Id, viewer, Cancel);
+        Assert.NotNull(partItem);
+        var ordinary = await browse.QueryAsync(new BrowseQuery { ParentId = item.Id, ProfileId = viewer, Recursive = true }, Cancel);
+        var hidden = (await SeedAccountAsync(hasAllLibraries: false)).Profiles[0].Id;
+        (await browse.GetAsync(part.Id, hidden, Cancel)).Should().BeNull();
+        film.MoviePartCount.Should().Be(2);
+        (partItem.Kind, partItem.ParentId, partItem.SizeBytes).Should().Be((ItemKind.MoviePart, item.Id, 123L));
+        ordinary.Items.Should().BeEmpty();
 
         // Assert
         listed.Should().BeEquivalentTo(
@@ -394,6 +408,10 @@ public abstract class ScanStoreContract(TestDatabase database) : RepositoryContr
         }
 
         await store.MarkPartsMissingAsync([missing.Id], _now, Cancel);
+        var playable = await items.GetByIdAsync(second.Id, Cancel);
+        Assert.NotNull(playable);
+        (await items.UpdateAsync(playable.WithDuration(50_000).Value, Cancel)).IsSuccess.Should().BeTrue();
+        (await items.ReplaceStreamsAsync(second.Id, [MediaStream.Create(0, MediaStreamKind.Video, "h264").Value], Cancel)).IsSuccess.Should().BeTrue();
 
         // Act
         var first = await store.PromoteFirstPartAsync(item.Id, Cancel);
@@ -406,6 +424,12 @@ public abstract class ScanStoreContract(TestDatabase database) : RepositoryContr
         // Assert
         first.Should().BeTrue();
         reloaded!.Path.Should().Be("a/cd2.mkv");
+        reloaded.DurationMs.Should().Be(50_000);
+        var browse = await GetAsync<IItemBrowseQueries>();
+        var profile = (await SeedAccountAsync()).Profiles[0].Id;
+        var promoted = await browse.GetAsync(item.Id, profile, Cancel);
+        Assert.NotNull(promoted);
+        promoted.Streams.Should().ContainSingle().Which.Codec.Should().Be("h264");
         files.Should().BeEquivalentTo(
         [
             new ScannedFile(item.Id, "a/cd2.mkv", 2, _modified.AddHours(2), null),
@@ -413,5 +437,7 @@ public abstract class ScanStoreContract(TestDatabase database) : RepositoryContr
             new ScannedFile(item.Id, "a/cd3.mkv", 3, _modified, null, third.Id),
         ]);
         last.Should().BeFalse("no part is left");
+        (await items.GetByIdAsync(second.Id, Cancel)).Should().BeNull();
+        (await items.GetByIdAsync(third.Id, Cancel)).Should().BeNull();
     }
 }

@@ -19,6 +19,19 @@ public interface IPersonStore
     /// <returns><c>true</c> when an item the profile may see credits the person.</returns>
     Task<bool> HasVisibleCreditAsync(Guid personId, Guid profileId, CancellationToken cancellationToken = default);
 
+    /// <summary>Searches people by name or UUID, only when they have a credit the profile may see.</summary>
+    /// <param name="profileId">The profile that asks.</param>
+    /// <param name="name">A literal substring of the person's name, or null for all names.</param>
+    /// <param name="offset">How many people to skip.</param>
+    /// <param name="limit">The maximum number to return. Zero requests just the count.</param>
+    /// <param name="personId">Only this person when supplied.</param>
+    /// <param name="includeTotal">Whether to count all matching people.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    /// <returns>The page by name, and its total when requested.</returns>
+    Task<(IReadOnlyList<PersonSearchHit> Items, int Total)> SearchAsync(
+        Guid profileId, string? name, int offset, int limit, Guid? personId = null, bool includeTotal = true,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Stores the fetched fields of a person's record; the name and the credits are not changed here.</summary>
     /// <param name="record">The record.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>

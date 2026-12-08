@@ -77,6 +77,19 @@ internal static class PostgresMusicQuerySql
             WHERE i.parent_id = @Id AND i.library_id = ANY(@LibraryIds)
             ORDER BY t.disc_number, (i.index_number IS NULL), i.index_number, i.sort_title COLLATE "und-x-icu", i.id
             """,
+        SelectItemIdsByArtists = """
+            SELECT i.id
+            FROM media_items AS i
+            WHERE i.library_id = ANY(@LibraryIds)
+              AND ((i.kind = 'album' AND EXISTS (
+                        SELECT 1 FROM plugin_music_album_artists AS aa
+                        JOIN plugin_music_artists AS ar ON ar.id = aa.artist_id AND ar.library_id = i.library_id
+                        WHERE aa.album_id = i.id AND aa.artist_id = ANY(@ArtistIds)))
+                OR (i.kind = 'track' AND EXISTS (
+                        SELECT 1 FROM plugin_music_track_artists AS ta
+                        JOIN plugin_music_artists AS ar ON ar.id = ta.artist_id AND ar.library_id = i.library_id
+                        WHERE ta.track_id = i.id AND ta.role IN ('artist', 'albumArtist') AND ta.artist_id = ANY(@ArtistIds))))
+            """,
         SelectTracks = $"""
             SELECT {TrackColumns}
             FROM media_items AS i JOIN plugin_music_tracks AS t ON t.media_item_id = i.id JOIN media_items AS p ON p.id = i.parent_id

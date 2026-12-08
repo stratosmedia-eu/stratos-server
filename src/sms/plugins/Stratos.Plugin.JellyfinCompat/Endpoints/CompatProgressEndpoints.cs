@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
-using Stratos.Core.Favorites;
 using Stratos.Core.Items.Images;
 using Stratos.Core.Items.Queries;
 using Stratos.Core.Items.Texts;
@@ -39,7 +38,7 @@ namespace Stratos.Plugin.JellyfinCompat.Endpoints;
 /// where the person stopped.
 /// </para>
 /// <para>
-/// Favourites (GAPS #92) are kept per profile in <c>profile_favorites</c>; the four favourite routes mark and unmark, and answer
+/// Favourites (GAPS #92) use the native profile watchlist; the four favourite routes mark and unmark, and answer
 /// with the item's user data like the played marks do.
 /// </para>
 /// </remarks>
@@ -56,12 +55,12 @@ internal static class CompatProgressEndpoints
     {
         var group = compat.MapGroup(string.Empty).RequireAuthorization(CompatAuthenticationHandler.Policy);
 
-        group.MapPost("/Sessions/Playing", (HttpRequest request, ClaimsPrincipal user, [FromServices] ReportProgressHandler progress, CancellationToken ct) =>
-            ReportAsync(request, user, progress, isPaused: false, final: false, ct));
-        group.MapPost("/Sessions/Playing/Progress", (HttpRequest request, ClaimsPrincipal user, [FromServices] ReportProgressHandler progress, CancellationToken ct) =>
-            ReportAsync(request, user, progress, isPaused: null, final: false, ct));
-        group.MapPost("/Sessions/Playing/Stopped", (HttpRequest request, ClaimsPrincipal user, [FromServices] ReportProgressHandler progress, CancellationToken ct) =>
-            ReportAsync(request, user, progress, isPaused: true, final: true, ct));
+        group.MapPost("/Sessions/Playing", (HttpRequest request, ClaimsPrincipal user, [FromServices] ReportProgressHandler progress, [FromServices] IItemBrowseQueries queries, CancellationToken ct) =>
+            ReportAsync(request, user, progress, queries, isPaused: false, final: false, ct));
+        group.MapPost("/Sessions/Playing/Progress", (HttpRequest request, ClaimsPrincipal user, [FromServices] ReportProgressHandler progress, [FromServices] IItemBrowseQueries queries, CancellationToken ct) =>
+            ReportAsync(request, user, progress, queries, isPaused: null, final: false, ct));
+        group.MapPost("/Sessions/Playing/Stopped", (HttpRequest request, ClaimsPrincipal user, [FromServices] ReportProgressHandler progress, [FromServices] IItemBrowseQueries queries, CancellationToken ct) =>
+            ReportAsync(request, user, progress, queries, isPaused: true, final: true, ct));
         group.MapPost("/Sessions/Playing/Ping", () => Results.NoContent());
 
         // Played marks answer with the item's user data, as Jellyfin does. The userId in the path is the caller's own or nothing.
@@ -75,14 +74,14 @@ internal static class CompatProgressEndpoints
             MarkAsync(itemId, user, played, queries, server, markPlayed: false, ct));
 
         // Favourites answer with the item's user data too. Per profile (GAPS #92); the userId in the path is the caller's own or nothing.
-        group.MapPost("/UserFavoriteItems/{itemId:guid}", (Guid itemId, ClaimsPrincipal user, [FromServices] SetFavoriteHandler favorites, [FromServices] IItemBrowseQueries queries, [FromServices] IServerDescription server, CancellationToken ct) =>
-            FavoriteAsync(itemId, user, favorites, queries, server, favorite: true, ct));
-        group.MapDelete("/UserFavoriteItems/{itemId:guid}", (Guid itemId, ClaimsPrincipal user, [FromServices] SetFavoriteHandler favorites, [FromServices] IItemBrowseQueries queries, [FromServices] IServerDescription server, CancellationToken ct) =>
-            FavoriteAsync(itemId, user, favorites, queries, server, favorite: false, ct));
-        group.MapPost("/Users/{userId:guid}/FavoriteItems/{itemId:guid}", (Guid userId, Guid itemId, ClaimsPrincipal user, [FromServices] SetFavoriteHandler favorites, [FromServices] IItemBrowseQueries queries, [FromServices] IServerDescription server, CancellationToken ct) =>
-            IsOwn(userId, user) ? FavoriteAsync(itemId, user, favorites, queries, server, favorite: true, ct) : Task.FromResult(Results.NotFound()));
-        group.MapDelete("/Users/{userId:guid}/FavoriteItems/{itemId:guid}", (Guid userId, Guid itemId, ClaimsPrincipal user, [FromServices] SetFavoriteHandler favorites, [FromServices] IItemBrowseQueries queries, [FromServices] IServerDescription server, CancellationToken ct) =>
-            IsOwn(userId, user) ? FavoriteAsync(itemId, user, favorites, queries, server, favorite: false, ct) : Task.FromResult(Results.NotFound()));
+        group.MapPost("/UserFavoriteItems/{itemId:guid}", (Guid itemId, ClaimsPrincipal user, [FromServices] WatchlistHandler watchlist, [FromServices] IItemBrowseQueries queries, [FromServices] IServerDescription server, CancellationToken ct) =>
+            FavoriteAsync(itemId, user, watchlist, queries, server, favorite: true, ct));
+        group.MapDelete("/UserFavoriteItems/{itemId:guid}", (Guid itemId, ClaimsPrincipal user, [FromServices] WatchlistHandler watchlist, [FromServices] IItemBrowseQueries queries, [FromServices] IServerDescription server, CancellationToken ct) =>
+            FavoriteAsync(itemId, user, watchlist, queries, server, favorite: false, ct));
+        group.MapPost("/Users/{userId:guid}/FavoriteItems/{itemId:guid}", (Guid userId, Guid itemId, ClaimsPrincipal user, [FromServices] WatchlistHandler watchlist, [FromServices] IItemBrowseQueries queries, [FromServices] IServerDescription server, CancellationToken ct) =>
+            IsOwn(userId, user) ? FavoriteAsync(itemId, user, watchlist, queries, server, favorite: true, ct) : Task.FromResult(Results.NotFound()));
+        group.MapDelete("/Users/{userId:guid}/FavoriteItems/{itemId:guid}", (Guid userId, Guid itemId, ClaimsPrincipal user, [FromServices] WatchlistHandler watchlist, [FromServices] IItemBrowseQueries queries, [FromServices] IServerDescription server, CancellationToken ct) =>
+            IsOwn(userId, user) ? FavoriteAsync(itemId, user, watchlist, queries, server, favorite: false, ct) : Task.FromResult(Results.NotFound()));
 
         // User data of one item and the rating (CAPI-13). Both answer with the item's user data. Jellyfin has no "hide from Resume"
         // route (the fork calls the native PUT/DELETE /api/v1/accounts/me/continue/{id}/hidden), so none is mapped here.
@@ -112,32 +111,16 @@ internal static class CompatProgressEndpoints
         ClaimsPrincipal user,
         [FromServices] IItemBrowseQueries queries,
         [FromServices] IServerDescription server,
-        [FromServices] WatchlistHandler watchlist,
         CancellationToken cancellationToken) =>
         userId is { } requestedProfile && !IsOwn(requestedProfile, user)
             ? Task.FromResult(Results.NotFound())
-            : UserDataAsync(itemId, user, queries, server, cancellationToken, watchlist);
+            : UserDataAsync(itemId, user, queries, server, cancellationToken);
 
     private static async Task<IResult> UserDataAsync(
-        Guid itemId, ClaimsPrincipal user, IItemBrowseQueries queries, IServerDescription server, CancellationToken cancellationToken,
-        WatchlistHandler? watchlist = null)
-    {
-        var profile = Profile(user);
-        if (await queries.GetAsync(itemId, profile, cancellationToken) is not { } item)
-        {
-            return Results.NotFound();
-        }
-
-        var data = CompatBrowseEndpoints.Mapper(server).Map(item).UserData;
-        if (watchlist is not null && data is not null)
-        {
-            // The UserData routes project the native watchlist. GAPS #92 owns the dedicated Jellyfin Favorites routes.
-            var listed = await watchlist.ContainsAsync(profile, [itemId], cancellationToken);
-            data = data with { IsFavorite = listed.Contains(itemId) };
-        }
-
-        return Results.Json(data, CompatJson.Options);
-    }
+        Guid itemId, ClaimsPrincipal user, IItemBrowseQueries queries, IServerDescription server, CancellationToken cancellationToken) =>
+        await queries.GetAsync(itemId, Profile(user), cancellationToken) is { } item
+            ? Results.Json(CompatBrowseEndpoints.Mapper(server).Map(item).UserData, CompatJson.Options)
+            : Results.NotFound();
 
     private static async Task<IResult> UpdateUserDataAsync(
         Guid itemId,
@@ -167,6 +150,7 @@ internal static class CompatProgressEndpoints
         bool? isFavorite;
         bool? likes;
         double? rating;
+        DateTimeOffset? lastPlayedAt;
         try
         {
             positionTicks = ReadUserDataValue<long>(body, "PlaybackPositionTicks");
@@ -174,8 +158,9 @@ internal static class CompatProgressEndpoints
             isFavorite = ReadUserDataValue<bool>(body, "IsFavorite");
             likes = ReadUserDataValue<bool>(body, "Likes");
             rating = ReadUserDataValue<double>(body, "Rating");
+            lastPlayedAt = ReadUserDataValue<DateTimeOffset>(body, "LastPlayedDate");
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or FormatException)
         {
             return Results.BadRequest();
         }
@@ -192,8 +177,8 @@ internal static class CompatProgressEndpoints
             stars = Math.Max(1, Math.Round(numeric, MidpointRounding.AwayFromZero)) / 2;
         }
 
-        if ((positionTicks is not null || isPlayed is not null)
-            && (await played.UpdateAsync(profile, itemId, positionTicks / TicksPerMillisecond, isPlayed, cancellationToken)).IsFailure)
+        if ((positionTicks is not null || isPlayed is not null || lastPlayedAt is not null)
+            && (await played.UpdateAsync(profile, itemId, positionTicks / TicksPerMillisecond, isPlayed, lastPlayedAt, cancellationToken)).IsFailure)
         {
             return Results.NotFound();
         }
@@ -214,7 +199,7 @@ internal static class CompatProgressEndpoints
             }
         }
 
-        return await UserDataAsync(itemId, user, queries, server, cancellationToken, watchlist);
+        return await UserDataAsync(itemId, user, queries, server, cancellationToken);
     }
 
     // likes: true is a thumbs up, false a thumbs down, absent (and DELETE) clears the rating.
@@ -227,21 +212,17 @@ internal static class CompatProgressEndpoints
         return result.IsSuccess ? await UserDataAsync(itemId, user, queries, server, cancellationToken) : Results.NotFound();
     }
 
-    private static async Task<IResult> FavoriteAsync(Guid itemId, ClaimsPrincipal user, SetFavoriteHandler favorites, IItemBrowseQueries queries, IServerDescription server, bool favorite, CancellationToken cancellationToken)
+    private static async Task<IResult> FavoriteAsync(Guid itemId, ClaimsPrincipal user, WatchlistHandler watchlist, IItemBrowseQueries queries, IServerDescription server, bool favorite, CancellationToken cancellationToken)
     {
         var profile = Profile(user);
         var result = favorite
-            ? await favorites.AddAsync(profile, itemId, cancellationToken)
-            : await favorites.RemoveAsync(profile, itemId, cancellationToken);
-        if (result.IsFailure || await queries.GetAsync(itemId, profile, cancellationToken) is not { } item)
-        {
-            return Results.NotFound();
-        }
-
-        return Results.Json(CompatBrowseEndpoints.Mapper(server).Map(item).UserData, CompatJson.Options);
+            ? await watchlist.AddAsync(profile, itemId, cancellationToken)
+            : await watchlist.RemoveAsync(profile, itemId, cancellationToken);
+        return result.IsSuccess ? await UserDataAsync(itemId, user, queries, server, cancellationToken) : Results.NotFound();
     }
 
-    private static async Task<IResult> ReportAsync(HttpRequest request, ClaimsPrincipal user, ReportProgressHandler progress, bool? isPaused, bool final, CancellationToken cancellationToken)
+    private static async Task<IResult> ReportAsync(HttpRequest request, ClaimsPrincipal user, ReportProgressHandler progress,
+        IItemBrowseQueries queries, bool? isPaused, bool final, CancellationToken cancellationToken)
     {
         JsonElement body;
         try
@@ -265,9 +246,17 @@ internal static class CompatProgressEndpoints
             return Results.NoContent();
         }
 
+        var profile = Profile(user);
+        if (Find(body, "MediaSourceId") is { ValueKind: JsonValueKind.String } mediaSource
+            && Guid.TryParse(mediaSource.GetString(), out var sourceId)
+            && await CompatPlaybackEndpoints.FindPartAsync(queries, itemId, sourceId, profile, cancellationToken) is { } part)
+        {
+            itemId = part.Id;
+        }
+
         var positionMs = (ReadLong(body, "PositionTicks") ?? 0) / TicksPerMillisecond;
         var report = new ProgressReport(itemId, positionMs, isPaused ?? ReadBool(body, "IsPaused") ?? false);
-        var result = await progress.HandleAsync(Profile(user), report, cancellationToken);
+        var result = await progress.HandleAsync(profile, report, cancellationToken);
         return result.IsSuccess ? Results.NoContent() : Results.NotFound();
     }
 

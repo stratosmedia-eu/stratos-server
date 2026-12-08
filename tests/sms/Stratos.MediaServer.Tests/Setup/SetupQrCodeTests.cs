@@ -28,6 +28,19 @@ public sealed class SetupQrCodeTests
         BlockQrDecoder.Decode(drawing).Should().Be(link);
     }
 
+    /// <summary>Verifies the generated test pattern that failed to decode on the public CI runner.</summary>
+    [Fact]
+    public void Render_CiFixture_DecodesToTheSetupLink()
+    {
+        var link = SetupLink.Create(
+            "http://192.168.1.20:8790",
+            Guid.Parse("01a250db-c55c-79de-9419-adf1b85cdeab"),
+            "PrYDmV7JihUjfr2ywkqQ_gwm4s-_teES0O0TKNOBiD8",
+            "WR8UAVDLC8FN").Format();
+
+        BlockQrDecoder.Decode(SetupQrCode.Render(link)).Should().Be(link);
+    }
+
     /// <summary>Verifies that fifty setup links with random server IDs and codes all decode, so no data pattern defeats the drawing.</summary>
     [Fact]
     public void Render_ManyRandomLinks_AllDecode()

@@ -97,6 +97,44 @@ public abstract class MigrationRunnerContract(DatabaseFixture database)
             .Should().ContainSingle().Which.Should().EndWith("0001_create_gadgets.sql");
     }
 
+    /// <summary>Verifies that the favourites migration preserves both profiles, merges duplicates and drops the old store.</summary>
+    [Fact]
+    public async Task WatchlistMigration_ExistingFavorites_CombinesMarksWithoutReplacingNativeDates()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var connectionString = await database.CreateDatabaseAsync(cancellationToken);
+        await using var connection = await database.OpenConnectionAsync(connectionString, cancellationToken);
+        await connection.ExecuteAsync(new CommandDefinition(
+            """
+            CREATE TABLE profile_watchlist (
+                profile_id integer, item_id integer, added_at text, PRIMARY KEY (profile_id, item_id)
+            );
+            CREATE TABLE profile_favorites (
+                profile_id integer, media_item_id integer, created_at text, PRIMARY KEY (profile_id, media_item_id)
+            );
+            INSERT INTO profile_watchlist VALUES (1, 10, 'native'), (1, 12, 'native-only');
+            INSERT INTO profile_favorites VALUES (1, 10, 'duplicate'), (1, 11, 'legacy'), (2, 10, 'other');
+            """, cancellationToken: cancellationToken));
+        var provider = database.CreateMigrationProvider();
+        var core = provider.Core;
+        var scriptName = core.ResourcePrefix + "0062_merge_favorites_into_watchlist.sql";
+
+        // Act
+        var result = provider.CreateEngineBuilder(connectionString, core.JournalTable)
+            .WithScriptsEmbeddedInAssembly(core.Assembly, name => name == scriptName)
+            .WithTransactionPerScript()
+            .Build()
+            .PerformUpgrade();
+
+        // Assert
+        result.Successful.Should().BeTrue(result.Error?.Message ?? string.Empty);
+        result.Scripts.Select(script => script.Name).Should().Equal(scriptName);
+        (await QueryAsync(connection, "SELECT added_at FROM profile_watchlist ORDER BY profile_id, item_id"))
+            .Should().Equal("native", "legacy", "native-only", "other");
+        (await database.GetTableNamesAsync(connection, cancellationToken)).Should().NotContain("profile_favorites");
+    }
+
     private static async Task<IReadOnlyList<string>> QueryAsync(DbConnection connection, string sql) =>
         [.. await connection.QueryAsync<string>(new CommandDefinition(sql, cancellationToken: TestContext.Current.CancellationToken))];
 }

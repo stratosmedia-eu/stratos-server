@@ -54,6 +54,12 @@ public readonly record struct ItemKind
     /// <summary>A movie (<see cref="MediaType.Video"/>).</summary>
     public static ItemKind Movie { get; } = new("movie");
 
+    /// <summary>A person in search results whose credits link to media items.</summary>
+    public static ItemKind Person { get; } = new("person");
+
+    /// <summary>A playable file of a film split over several files.</summary>
+    public static ItemKind MoviePart { get; } = new("moviePart");
+
     /// <summary>A TV series; the parent of seasons (<see cref="MediaType.Video"/>).</summary>
     public static ItemKind Series { get; } = new("series");
 

@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) Stratos Contributors. See LICENSE in the project root.
 
-using System.Globalization;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
 using Stratos.Core.Items.Images;
 using Stratos.Core.Items.Queries;
 using Stratos.Core.Items.Texts;
+using Stratos.Core.Music;
+using Stratos.Core.People;
 using Stratos.Core.Server;
 using Stratos.Core.Trickplay;
 using Stratos.Plugin.JellyfinCompat.Auth;
@@ -17,6 +18,8 @@ using Stratos.Plugin.JellyfinCompat.Browsing;
 using Stratos.Plugin.JellyfinCompat.Json;
 using Stratos.Plugin.JellyfinCompat.Model;
 using Stratos.Sdk;
+using System.Globalization;
+using System.Security.Claims;
 
 namespace Stratos.Plugin.JellyfinCompat.Endpoints;
 
@@ -40,18 +43,42 @@ internal static partial class CompatBrowseEndpoints
         browse.MapGet("/Items/Filters", GetFiltersLegacyAsync);
         browse.MapGet("/Items/Filters2", GetFilters2Async);
         browse.MapGet("/Genres", GetGenresAsync);
+        browse.MapGet("/Studios", GetStudiosAsync);
+        browse.MapGet("/Persons", GetPersonsAsync);
         browse.MapGet("/Items/{itemId:guid}", GetItemAsync);
         browse.MapGet("/Items/{itemId:guid}/Collections", GetItemCollectionsAsync);
         browse.MapGet("/Shows/{seriesId:guid}/Seasons", GetSeasonsAsync);
         browse.MapGet("/Shows/{seriesId:guid}/Episodes", GetEpisodesAsync);
 
         // The same answers under the user's own id; any other user's id is "not found", as for /Users/{id}.
-        browse.MapGet("/Users/{userId:guid}/Items", (Guid userId, HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, CollectionBrowser collections, [FromServices] IItemFacetQueries facets, [FromServices] ITrickplayReader trickplay, CancellationToken ct) =>
-            IsOwn(userId, user) ? GetItemsAsync(request, user, queries, images, texts, server, collections, facets, trickplay, ct) : Task.FromResult(Results.NotFound()));
+        browse.MapGet("/Users/{userId:guid}/Items", (Guid userId, HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, CollectionBrowser collections, [FromServices] IItemFacetQueries facets, [FromServices] ITrickplayReader trickplay, [FromServices] IMusicCatalogQueries? music, ILoggerFactory loggers, CancellationToken ct) =>
+            IsOwn(userId, user) ? GetItemsAsync(request, user, queries, images, texts, server, collections, facets, trickplay, music, loggers, ct) : Task.FromResult(Results.NotFound()));
         browse.MapGet("/Users/{userId:guid}/Items/Latest", (Guid userId, HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, [FromServices] ITrickplayReader trickplay, CancellationToken ct) =>
             IsOwn(userId, user) ? GetLatestAsync(request, user, queries, images, texts, server, trickplay, ct) : Task.FromResult(Results.NotFound()));
-        browse.MapGet("/Users/{userId:guid}/Items/{itemId:guid}", (Guid userId, Guid itemId, HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, CollectionBrowser collections, [FromServices] ITrickplayReader trickplay, [FromServices] Stratos.Core.People.IItemPeopleStore people, CancellationToken ct) =>
-            IsOwn(userId, user) ? GetItemAsync(itemId, request, user, queries, images, texts, server, collections, trickplay, people, ct) : Task.FromResult(Results.NotFound()));
+        browse.MapGet("/Users/{userId:guid}/Items/{itemId:guid}", (Guid userId, Guid itemId, HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, CollectionBrowser collections, [FromServices] ITrickplayReader trickplay, [FromServices] IItemPeopleStore credits, [FromServices] IPersonStore people, CancellationToken ct) =>
+            IsOwn(userId, user) ? GetItemAsync(itemId, request, user, queries, images, texts, server, collections, trickplay, credits, people, ct) : Task.FromResult(Results.NotFound()));
+    }
+
+    private static async Task<IResult> GetPersonsAsync(HttpRequest request, ClaimsPrincipal user, [FromServices] IPersonStore people,
+        IServerDescription server, CancellationToken cancellationToken)
+    {
+        if (BrowseRequest.Guid(request.Query, "UserId") is { } requested && requested != Guid.Empty && !IsOwn(requested, user))
+        {
+            return Results.NotFound();
+        }
+
+        var startIndex = Math.Max(0, BrowseRequest.Int(request.Query, "StartIndex") ?? 0);
+        var limit = BrowseRequest.Limit(request.Query, null) ?? BrowseRequest.MaxLimit;
+        var name = request.Query["SearchTerm"].ToString();
+        if (name.Contains('\0', StringComparison.Ordinal))
+        {
+            return Results.Json(new QueryResult<BaseItemDto>([], 0, startIndex), CompatJson.Options);
+        }
+
+        var (matches, total) = await people.SearchAsync(Profile(user), name, startIndex, limit,
+            includeTotal: BrowseRequest.IncludeTotalRecordCount(request.Query), cancellationToken: cancellationToken);
+        var mapper = Mapper(server);
+        return Results.Json(new QueryResult<BaseItemDto>([.. matches.Select(mapper.MapPerson)], total, startIndex), CompatJson.Options);
     }
 
     private static async Task<IResult> GetViewsAsync(ClaimsPrincipal user, IItemBrowseQueries queries, IServerDescription server, CollectionBrowser collections, CancellationToken cancellationToken)
@@ -70,35 +97,51 @@ internal static partial class CompatBrowseEndpoints
         return Results.Json(new QueryResult<BaseItemDto>(items, items.Count, 0), CompatJson.Options);
     }
 
-    private static async Task<IResult> GetItemsAsync(HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, CollectionBrowser collections, [FromServices] IItemFacetQueries facets, [FromServices] ITrickplayReader trickplay, CancellationToken cancellationToken)
+    private static async Task<IResult> GetItemsAsync(HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images,
+        [FromServices] IItemTextStore texts, IServerDescription server, CollectionBrowser collections, [FromServices] IItemFacetQueries facets,
+        [FromServices] ITrickplayReader trickplay, [FromServices] IMusicCatalogQueries? music, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
-        if (await collections.TryListAsync(request.Query, Profile(user), cancellationToken) is { } handled)
-        {
-            return handled;
-        }
-
-        var query = BrowseRequest.Items(request.Query, Profile(user));
+        CompatItemFilterLog.Write(request.Query, loggers.CreateLogger("Stratos.Plugin.JellyfinCompat.Items"));
+        var profileId = Profile(user);
         var startIndex = BrowseRequest.Int(request.Query, "StartIndex") is > 0 and var start ? start : 0;
-        if (query is not null && BrowseRequest.GenreIds(request.Query) is { Count: > 0 } genreIds)
-        {
-            // A genre id is the name's derived id (CompatGenres); an id no genre of this server has matches nothing.
-            var names = CompatGenres.NamesOf(genreIds, await facets.ListGenresAsync(Profile(user), null, [], cancellationToken));
-            query = query with { Genres = [.. query.Genres, .. names] };
-            if (names.Count == 0)
-            {
-                query = null;
-            }
-        }
-
-        if (query is null)
+        var filters = await ResolveTitleFiltersAsync(request.Query, profileId, facets, music, cancellationToken);
+        if (filters is null)
         {
             return Results.Json(new QueryResult<BaseItemDto>([], 0, startIndex), CompatJson.Options);
         }
 
-        if (collections.IsMixedBoxSetRequest(request.Query))
+        if (await collections.TryListAsync(request.Query, filters, cancellationToken) is { } handled)
+        {
+            return handled;
+        }
+
+        if (BrowseRequest.Items(request.Query, profileId, filters.NameFilter) is not { } query)
+        {
+            return Results.Json(new QueryResult<BaseItemDto>([], 0, startIndex), CompatJson.Options);
+        }
+
+        var ids = filters.Ids.Count == 0 ? query.Ids : query.Ids.Count == 0 ? filters.Ids : [.. query.Ids.Intersect(filters.Ids)];
+        if (filters.Ids.Count > 0 && ids.Count == 0)
+        {
+            return Results.Json(new QueryResult<BaseItemDto>([], 0, startIndex), CompatJson.Options);
+        }
+
+        query = query with
+        {
+            Ids = ids,
+            Studios = filters.Studios,
+            PersonIds = filters.PersonIds,
+            Genres = filters.Genres,
+            OfficialRatings = filters.OfficialRatings,
+            ProviderIds = filters.ProviderIds,
+        };
+
+        if (!CollectionBrowser.HasTitleFilter(filters) && collections.IsMixedBoxSetRequest(request.Query))
         {
             // One list of the matching collections, then the matching titles (GAPS #153); the page runs across both.
-            var boxSets = await collections.SearchBoxSetsAsync(Profile(user), query.SearchTerm, cancellationToken);
+            IReadOnlyList<BaseItemDto> boxSets = query.InWatchlist == true
+                ? []
+                : await collections.SearchBoxSetsAsync(profileId, query.SearchTerm, filters.NameFilter, cancellationToken);
             var limit = BrowseRequest.Limit(request.Query, null) ?? BrowseRequest.MaxLimit;
             BaseItemDto[] fromBoxSets = [.. boxSets.Skip(startIndex).Take(limit)];
             var (titles, titleCount) = await MapPageAsync(
@@ -110,7 +153,8 @@ internal static partial class CompatBrowseEndpoints
                 server,
                 trickplay,
                 cancellationToken);
-            return Results.Json(new QueryResult<BaseItemDto>([.. fromBoxSets, .. titles], boxSets.Count + titleCount, startIndex), CompatJson.Options);
+            var total = BrowseRequest.IncludeTotalRecordCount(request.Query) ? boxSets.Count + titleCount : 0;
+            return Results.Json(new QueryResult<BaseItemDto>([.. fromBoxSets, .. titles], total, startIndex), CompatJson.Options);
         }
 
         return await ListAsync(query, request.Query, queries, images, texts, server, trickplay, cancellationToken);
@@ -174,27 +218,21 @@ internal static partial class CompatBrowseEndpoints
             return Results.Json(Array.Empty<BaseItemDto>(), CompatJson.Options);
         }
 
-        var page = await queries.QueryAsync(
-            new BrowseQuery
-            {
-                ProfileId = Profile(user),
-                ParentId = parent,
-                Recursive = true,
-                Kinds = kinds,
-                Sort = [new(BrowseSortField.DateAdded, Descending: true)],
-                Limit = BrowseRequest.Limit(request.Query, LatestDefaultLimit),
-            },
-            cancellationToken);
-        var mapper = Mapper(server);
-        var withSources = WantsSources(request.Query);
-        var pictures = await ItemImages.LoadAsync(images, page.Items, cancellationToken);
-        var stored = await TextsAsync(texts, request.Query, page.Items, always: false, cancellationToken);
-        var items = page.Items.Select(item => mapper.Map(item, withSources: withSources, images: pictures, texts: stored)).ToArray();
-        await CompatTrickplayInfo.AddRequestedInfoAsync(items, request.Query, trickplay, cancellationToken);
+        var query = new BrowseQuery
+        {
+            ProfileId = Profile(user),
+            ParentId = parent,
+            Recursive = true,
+            Kinds = kinds,
+            Sort = [new(BrowseSortField.DateAdded, Descending: true)],
+            Limit = BrowseRequest.Limit(request.Query, LatestDefaultLimit),
+            IncludeTotalCount = false,
+        };
+        var (items, _) = await MapPageAsync(query, request.Query, queries, images, texts, server, trickplay, cancellationToken);
         return Results.Json(items, CompatJson.Options);
     }
 
-    private static async Task<IResult> GetItemAsync(Guid itemId, HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, CollectionBrowser collections, [FromServices] ITrickplayReader trickplay, [FromServices] Stratos.Core.People.IItemPeopleStore people, CancellationToken cancellationToken)
+    private static async Task<IResult> GetItemAsync(Guid itemId, HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, CollectionBrowser collections, [FromServices] ITrickplayReader trickplay, [FromServices] IItemPeopleStore credits, [FromServices] IPersonStore people, CancellationToken cancellationToken)
     {
         var profile = Profile(user);
         var mapper = Mapper(server);
@@ -206,7 +244,7 @@ internal static partial class CompatBrowseEndpoints
                 Trickplay = await CompatTrickplayInfo.ForItemAsync(itemId, trickplay,
                     includeEmpty: detail.MediaType == "Video" && CompatTrickplayInfo.WantsField(request.Query),
                     cancellationToken),
-                People = BaseItemMapper.MapPeople(await people.ListAsync(itemId, cancellationToken)),
+                People = BaseItemMapper.MapPeople(await credits.ListAsync(itemId, cancellationToken)),
             }, CompatJson.Options);
         }
 
@@ -222,7 +260,14 @@ internal static partial class CompatBrowseEndpoints
 
         // A library view has the id of its library, and the apps ask for it like for any item.
         var view = (await queries.ListViewsAsync(profile, cancellationToken)).FirstOrDefault(candidate => candidate.Id == itemId);
-        return view is null ? Results.NotFound() : Results.Json(mapper.MapView(view), CompatJson.Options);
+        if (view is not null)
+        {
+            return Results.Json(mapper.MapView(view), CompatJson.Options);
+        }
+
+        var (matches, _) = await people.SearchAsync(profile, null, 0, 1, personId: itemId, includeTotal: false,
+            cancellationToken: cancellationToken);
+        return matches.Count == 0 ? Results.NotFound() : Results.Json(mapper.MapPerson(matches[0]), CompatJson.Options);
     }
 
     private static async Task<IResult> GetSeasonsAsync(Guid seriesId, HttpRequest request, ClaimsPrincipal user, IItemBrowseQueries queries, IItemImageStore images, [FromServices] IItemTextStore texts, IServerDescription server, [FromServices] ITrickplayReader trickplay, CancellationToken cancellationToken)
@@ -280,12 +325,18 @@ internal static partial class CompatBrowseEndpoints
     // One page of titles, mapped with their pictures and (when asked for) texts, and the total of the whole list.
     private static async Task<(BaseItemDto[] Items, int Total)> MapPageAsync(BrowseQuery paged, IQueryCollection parameters, IItemBrowseQueries queries, IItemImageStore images, IItemTextStore texts, IServerDescription server, ITrickplayReader trickplay, CancellationToken cancellationToken)
     {
-        var page = await queries.QueryAsync(paged, cancellationToken);
+        var page = await queries.QueryAsync(
+            paged with
+            {
+                IncludeTotalCount = paged.IncludeTotalCount && BrowseRequest.IncludeTotalRecordCount(parameters),
+                IncludeFolderTags = false,
+            }, cancellationToken);
         var mapper = Mapper(server);
         var withSources = WantsSources(parameters);
         var pictures = await ItemImages.LoadAsync(images, page.Items, cancellationToken);
         var stored = await TextsAsync(texts, parameters, page.Items, always: false, cancellationToken);
-        var items = page.Items.Select(item => mapper.Map(item, withSources: withSources, images: pictures, texts: stored)).ToArray();
+        var originalTitle = BrowseRequest.WantsOriginalTitle(parameters);
+        var items = page.Items.Select(item => mapper.Map(item, withSources: withSources, images: pictures, texts: stored, withOriginalTitle: originalTitle)).ToArray();
         await CompatTrickplayInfo.AddRequestedInfoAsync(items, parameters, trickplay, cancellationToken);
         return (items, page.TotalCount);
     }
@@ -308,7 +359,7 @@ internal static partial class CompatBrowseEndpoints
     internal static bool WantsTexts(IQueryCollection query) =>
         BrowseRequest.List(query, "Fields").Any(field => TextFields.Contains(field));
 
-    private static readonly HashSet<string> TextFields = new(["Overview", "Taglines", "Genres", "CommunityRating"], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> TextFields = new(["Overview", "Taglines", "Genres", "CommunityRating", "OriginalTitle"], StringComparer.OrdinalIgnoreCase);
 
     internal static bool WantsSources(IQueryCollection query) =>
         BrowseRequest.List(query, "Fields").Contains("MediaSources", StringComparer.OrdinalIgnoreCase);

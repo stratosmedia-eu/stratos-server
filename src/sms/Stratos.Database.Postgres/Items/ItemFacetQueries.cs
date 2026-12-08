@@ -12,7 +12,7 @@ namespace Stratos.Database.Postgres.Items;
 /// <summary>The Postgres implementation of <see cref="IItemFacetQueries"/>.</summary>
 /// <remarks>Every statement carries the visibility predicate (DECISIONS.md D-13); values go through parameters.</remarks>
 /// <param name="db">Opens the connections.</param>
-internal sealed class ItemFacetQueries(IDbConnectionFactory db) : IItemFacetQueries
+internal sealed partial class ItemFacetQueries(IDbConnectionFactory db) : IItemFacetQueries
 {
     /// <inheritdoc/>
     public async Task<IReadOnlyList<GenreCount>> ListGenresAsync(Guid profileId, Guid? libraryId, IReadOnlyCollection<ItemKind> kinds, CancellationToken cancellationToken = default)
@@ -34,7 +34,7 @@ internal sealed class ItemFacetQueries(IDbConnectionFactory db) : IItemFacetQuer
         }
 
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var rows = await connection.QueryAsync<GenreRow>(new CommandDefinition(
+        var rows = await connection.QueryAsync<FacetCountRow>(new CommandDefinition(
             $"""
             SELECT g.name AS Name, COUNT(DISTINCT i.id) AS ItemCount
             FROM media_item_genres AS g
@@ -70,7 +70,7 @@ internal sealed class ItemFacetQueries(IDbConnectionFactory db) : IItemFacetQuer
         }
 
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var genres = await connection.QueryAsync<GenreRow>(new CommandDefinition(
+        var genres = await connection.QueryAsync<FacetCountRow>(new CommandDefinition(
             $"""
             SELECT g.name AS Name, COUNT(DISTINCT i.id) AS ItemCount
             FROM media_item_genres AS g
@@ -159,7 +159,7 @@ internal sealed class ItemFacetQueries(IDbConnectionFactory db) : IItemFacetQuer
             id => new ItemFacets(genres.GetValueOrDefault(id) ?? [], studios.GetValueOrDefault(id), ratings.GetValueOrDefault(id)));
     }
 
-    private sealed class GenreRow
+    private sealed class FacetCountRow
     {
         public string Name { get; set; } = string.Empty;
 

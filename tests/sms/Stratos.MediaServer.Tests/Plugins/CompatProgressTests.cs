@@ -151,37 +151,88 @@ public sealed class CompatProgressTests : IDisposable
 
         // Act
         var initial = await SendJsonAsync(world, HttpMethod.Post, $"{modern}?userId={profile}", token,
-            """{"PlaybackPositionTicks":300000000,"Played":true,"Rating":6.5,"Likes":false,"IsFavorite":true,"Other":{"Ignored":true}}""");
+            """{"PlaybackPositionTicks":300000000,"Played":false,"Rating":6.5,"Likes":false,"IsFavorite":true,"Other":{"Ignored":true}}""");
         var nativeProgress = await world.Streams.Client.GetFromJsonAsync<Stratos.Sdk.Progress.UserItemDataDto>($"/api/v1/accounts/me/progress/{film}", StratosJson.Options, Cancel);
         var nativeRating = await world.Streams.Client.GetFromJsonAsync<MediaItemDetailDto>($"/api/v1/items/{film}", StratosJson.Options, Cancel);
-        var dedicatedFavorite = await SendJsonAsync(world, HttpMethod.Post, $"/UserFavoriteItems/{film}", token);
-        var updated = await SendJsonAsync(world, HttpMethod.Post, legacy, token, """{"played":false,"likes":false,"isFavorite":false}""");
+        var updated = await SendJsonAsync(world, HttpMethod.Post, legacy, token, """{"played":true,"likes":false,"isFavorite":false}""");
         var reread = await GetAsync(world, modern, token, array: false);
         var rereadLegacy = await GetAsync(world, legacy, token, array: false);
         var nativeUpdated = await world.Streams.Client.GetFromJsonAsync<MediaItemDetailDto>($"/api/v1/items/{film}", StratosJson.Options, Cancel);
 
         // Assert
         initial.GetProperty("PlaybackPositionTicks").GetInt64().Should().Be(300_000_000);
-        initial.GetProperty("Played").GetBoolean().Should().BeTrue();
+        initial.GetProperty("Played").GetBoolean().Should().BeFalse();
         initial.GetProperty("Rating").GetDouble().Should().Be(7);
         initial.GetProperty("Likes").GetBoolean().Should().BeTrue("the numeric rating takes precedence");
         initial.GetProperty("IsFavorite").GetBoolean().Should().BeTrue();
         initial.TryGetProperty("Other", out _).Should().BeFalse();
         nativeProgress!.PositionMs.Should().Be(30_000);
-        nativeProgress.IsPlayed.Should().BeTrue();
+        nativeProgress.IsPlayed.Should().BeFalse();
         nativeRating!.MyRating.Should().Be(3.5);
         nativeRating.UserData!.InWatchlist.Should().BeTrue();
-        dedicatedFavorite.GetProperty("IsFavorite").GetBoolean().Should().BeTrue();
-        updated.GetProperty("PlaybackPositionTicks").GetInt64().Should().Be(300_000_000);
-        updated.GetProperty("Played").GetBoolean().Should().BeFalse();
+        updated.GetProperty("PlaybackPositionTicks").GetInt64().Should().Be(0);
+        updated.GetProperty("Played").GetBoolean().Should().BeTrue();
         updated.GetProperty("Rating").GetDouble().Should().Be(2);
         updated.GetProperty("Likes").GetBoolean().Should().BeFalse();
         updated.GetProperty("IsFavorite").GetBoolean().Should().BeFalse();
         reread.GetRawText().Should().Be(updated.GetRawText());
         rereadLegacy.GetRawText().Should().Be(updated.GetRawText());
         nativeUpdated!.MyRating.Should().Be(1);
-        nativeUpdated.UserData!.IsPlayed.Should().BeFalse();
+        nativeUpdated.UserData!.IsPlayed.Should().BeTrue();
+        nativeUpdated.UserData.PositionMs.Should().Be(0);
         nativeUpdated.UserData.InWatchlist.Should().BeNull();
+    }
+
+    /// <summary>Verifies that a supplied date is stored and echoing playback fields during a favourite edit keeps it.</summary>
+    [Fact]
+    public async Task UpdateUserData_FavoriteEcho_KeepsTheLastPlayedDate()
+    {
+        // Arrange
+        await using var world = await World.StartAsync(_folder);
+        var token = await world.TokenAsync(AdminSignIn.Email, AdminSignIn.Password);
+        var film = (await world.AddFilmAsync("Arrival", "Arrival/Arrival.mkv")).ToString("N");
+        var route = $"/UserItems/{film}/UserData";
+        var playedAt = new DateTimeOffset(2020, 3, 5, 6, 0, 0, TimeSpan.Zero);
+
+        // Act
+        var first = await SendJsonAsync(world, HttpMethod.Post, route, token,
+            """{"PlaybackPositionTicks":1800000000,"Played":false,"LastPlayedDate":"2020-03-05T06:00:00Z"}""");
+        var echoed = await SendJsonAsync(world, HttpMethod.Post, route, token,
+            """{"PlaybackPositionTicks":1800000000,"Played":false,"IsFavorite":true}""");
+        var stored = await world.Streams.Client.GetFromJsonAsync<Stratos.Sdk.Progress.UserItemDataDto>(
+            $"/api/v1/accounts/me/progress/{film}", StratosJson.Options, Cancel);
+
+        // Assert
+        first.GetProperty("LastPlayedDate").GetDateTimeOffset().Should().Be(playedAt);
+        echoed.GetProperty("LastPlayedDate").GetDateTimeOffset().Should().Be(playedAt);
+        echoed.GetProperty("IsFavorite").GetBoolean().Should().BeTrue();
+        stored!.LastPlayedAt.Should().Be(playedAt);
+        stored.PositionMs.Should().Be(180_000);
+    }
+
+    /// <summary>Verifies that full user data can mark a container as a favourite despite its lack of a playback file.</summary>
+    /// <param name="asSeason">Whether to mark the season or its series.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateUserData_FullContainerUserData_AppliesTheFavorite(bool asSeason)
+    {
+        // Arrange
+        await using var world = await World.StartAsync(_folder);
+        var token = await world.TokenAsync(AdminSignIn.Email, AdminSignIn.Password);
+        var series = await world.AddAsync(ItemKind.Series, "Severance", null, null, null);
+        var container = asSeason ? await world.AddAsync(ItemKind.Season, "Season 1", series, 1, null) : series;
+
+        // Act
+        var updated = await SendJsonAsync(world, HttpMethod.Post, $"/UserItems/{container:N}/UserData", token,
+            """{"PlaybackPositionTicks":0,"Played":false,"IsFavorite":true}""");
+        var stored = await world.Streams.Client.GetFromJsonAsync<MediaItemDetailDto>(
+            $"/api/v1/items/{container:N}", StratosJson.Options, Cancel);
+
+        // Assert
+        updated.GetProperty("IsFavorite").GetBoolean().Should().BeTrue();
+        updated.TryGetProperty("LastPlayedDate", out _).Should().BeFalse();
+        stored!.UserData!.InWatchlist.Should().BeTrue();
     }
 
     /// <summary>Verifies the edit routes reject unauthenticated, hidden, mismatched and invalid requests.</summary>
@@ -196,7 +247,7 @@ public sealed class CompatProgressTests : IDisposable
         var film = (await world.AddFilmAsync("Arrival", "Arrival/Arrival.mkv")).ToString("N");
         var modern = $"/UserItems/{film}/UserData";
         var other = Guid.NewGuid().ToString("N");
-        const string update = """{"Rating":7}""";
+        const string update = """{"Rating":7,"IsFavorite":true}""";
 
         // Act
         using var anonymous = await world.SendAsync(HttpMethod.Post, modern, null, update);
@@ -207,6 +258,7 @@ public sealed class CompatProgressTests : IDisposable
         using var format = await world.SendAsync(HttpMethod.Post, modern, admin, "[]");
         using var invalid = await world.SendAsync(HttpMethod.Post, modern, admin, """{"Played":true,"Rating":11}""");
         using var invalidType = await world.SendAsync(HttpMethod.Post, modern, admin, """{"Played":true,"IsFavorite":[]}""");
+        using var invalidDate = await world.SendAsync(HttpMethod.Post, modern, admin, """{"Played":true,"LastPlayedDate":"invalid"}""");
         var native = await world.Streams.Client.GetFromJsonAsync<MediaItemDetailDto>($"/api/v1/items/{film}", StratosJson.Options, Cancel);
 
         // Assert
@@ -218,6 +270,7 @@ public sealed class CompatProgressTests : IDisposable
         format.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         invalidType.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        invalidDate.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         native!.MyRating.Should().BeNull();
         (native.UserData?.IsPlayed ?? false).Should().BeFalse();
     }
@@ -273,13 +326,19 @@ public sealed class CompatProgressTests : IDisposable
         using var marked = await world.SendAsync(HttpMethod.Post, $"/UserFavoriteItems/{film}", token);
         var markedBody = JsonDocument.Parse(await marked.Content.ReadAsStringAsync(Cancel)).RootElement;
         var item = await GetAsync(world, $"/Users/{profile}/Items/{film}", token, array: false);
+        var userData = await GetAsync(world, $"/UserItems/{film}/UserData", token, array: false);
+        var nativeItem = await world.Streams.Client.GetFromJsonAsync<MediaItemDetailDto>($"/api/v1/items/{film}", StratosJson.Options, Cancel);
         var filtered = await GetAsync(world, "/Items?Recursive=true&Filters=IsFavorite", token);
         var flagged = await GetAsync(world, "/Items?Recursive=true&IsFavorite=true", token);
+        var excluded = await GetAsync(world, "/Items?Recursive=true&IsFavorite=false", token);
         using var unmarked = await world.SendAsync(HttpMethod.Delete, $"/UserFavoriteItems/{film}", token);
         var unmarkedBody = JsonDocument.Parse(await unmarked.Content.ReadAsStringAsync(Cancel)).RootElement;
         var afterwards = await GetAsync(world, "/Items?Recursive=true&Filters=IsFavorite", token);
         using var markedOld = await world.SendAsync(HttpMethod.Post, $"/Users/{profile}/FavoriteItems/{film}", token);
         using var unmarkedOld = await world.SendAsync(HttpMethod.Delete, $"/Users/{profile}/FavoriteItems/{film}", token);
+        using var addedNative = await world.Streams.Client.PutAsync($"/api/v1/accounts/me/watchlist/{film}", null, Cancel);
+        var nativeFavorite = await GetAsync(world, $"/Users/{profile}/Items/{film}/UserData", token, array: false);
+        var nativeFiltered = await GetAsync(world, "/Items?Recursive=true&IsFavorite=true", token);
         using var someoneElse = await world.SendAsync(HttpMethod.Post, $"/Users/{Guid.NewGuid():N}/FavoriteItems/{film}", token);
         using var unknown = await world.SendAsync(HttpMethod.Post, $"/UserFavoriteItems/{Guid.NewGuid():N}", token);
         using var anonymous = await world.SendAsync(HttpMethod.Post, $"/UserFavoriteItems/{film}", null);
@@ -288,13 +347,19 @@ public sealed class CompatProgressTests : IDisposable
         marked.StatusCode.Should().Be(HttpStatusCode.OK);
         markedBody.GetProperty("IsFavorite").GetBoolean().Should().BeTrue();
         item.GetProperty("UserData").GetProperty("IsFavorite").GetBoolean().Should().BeTrue();
+        userData.GetProperty("IsFavorite").GetBoolean().Should().BeTrue();
+        nativeItem!.UserData!.InWatchlist.Should().BeTrue();
         filtered.GetProperty("Items").EnumerateArray().Select(each => each.GetProperty("Id").GetString()).Should().Equal(film);
         flagged.GetProperty("TotalRecordCount").GetInt32().Should().Be(1);
+        excluded.GetProperty("Items").EnumerateArray().Select(each => each.GetProperty("Id").GetString()).Should().NotContain(film);
         unmarked.StatusCode.Should().Be(HttpStatusCode.OK);
         unmarkedBody.GetProperty("IsFavorite").GetBoolean().Should().BeFalse();
         afterwards.GetProperty("TotalRecordCount").GetInt32().Should().Be(0);
         markedOld.StatusCode.Should().Be(HttpStatusCode.OK);
         unmarkedOld.StatusCode.Should().Be(HttpStatusCode.OK);
+        addedNative.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        nativeFavorite.GetProperty("IsFavorite").GetBoolean().Should().BeTrue();
+        nativeFiltered.GetProperty("Items").EnumerateArray().Select(each => each.GetProperty("Id").GetString()).Should().Equal(film);
         someoneElse.StatusCode.Should().Be(HttpStatusCode.NotFound);
         unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
         anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);

@@ -41,6 +41,9 @@ internal sealed record MusicQuerySql
     /// <summary>Gets the tracks of an album in disc and track order (<c>@Id</c>).</summary>
     public required string SelectAlbumTracks { get; init; }
 
+    /// <summary>Gets the album and track identifiers matching <c>@ArtistIds</c> in the visible libraries.</summary>
+    public required string SelectItemIdsByArtists { get; init; }
+
     /// <summary>Gets tracks by ID (<c>@Ids</c>), in no order.</summary>
     public required string SelectTracks { get; init; }
 

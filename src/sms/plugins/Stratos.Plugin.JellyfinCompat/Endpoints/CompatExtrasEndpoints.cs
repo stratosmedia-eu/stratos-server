@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Routing;
 using Stratos.Core.Accounts.Queries;
 using Stratos.Core.Auth.SignIns;
 using Stratos.Core.Items.Queries;
+using Stratos.Core.Playback;
 using Stratos.Core.Server;
 using Stratos.Plugin.JellyfinCompat.Auth;
 using Stratos.Plugin.JellyfinCompat.Browsing;
@@ -23,8 +24,8 @@ namespace Stratos.Plugin.JellyfinCompat.Endpoints;
 
 /// <summary>
 /// The small routes the apps ask for beyond browsing (JFC-03c, from the owner's device logs): empty answers in Jellyfin's
-/// shapes for what Stratos does not have (theme media, intros, similar items, extras, live TV, persons and artists),
-/// media segments, a dropped client log, ancestors, static localization lists, and endpoint, session and user information.
+/// shapes for what Stratos does not have (theme media, intros, extras, live TV, persons and artists),
+/// similar items, media segments, a dropped client log, ancestors, static localization lists, and endpoint, session and user information.
 /// </summary>
 /// <remarks>
 /// Every route needs the compat sign-in. A route about one item answers 404 for an unknown item and for an item of a library
@@ -93,16 +94,11 @@ internal static partial class CompatExtrasEndpoints
             IsOwn(userId, user) ? WhenVisibleAsync(itemId, user, queries, EmptyArray, ct) : Task.FromResult(Results.NotFound())).WithMetadata(stub);
         extras.MapGet("/Users/{userId:guid}/Items/{itemId:guid}/LocalTrailers", (Guid userId, Guid itemId, ClaimsPrincipal user, IItemBrowseQueries queries, CancellationToken ct) =>
             IsOwn(userId, user) ? WhenVisibleAsync(itemId, user, queries, EmptyArray, ct) : Task.FromResult(Results.NotFound())).WithMetadata(stub);
-        foreach (var similar in (string[])["/Items/{itemId:guid}/Similar", "/Shows/{itemId:guid}/Similar", "/Movies/{itemId:guid}/Similar"])
-        {
-            extras.MapGet(similar, (Guid itemId, ClaimsPrincipal user, IItemBrowseQueries queries, CancellationToken ct) =>
-                WhenVisibleAsync(itemId, user, queries, EmptyPage, ct)).WithMetadata(stub);
-        }
+        MapSimilar(extras);
 
         extras.MapGet("/MediaSegments/{itemId:guid}", MediaSegmentsAsync);
 
         // Pages that stay empty until the metadata (VID-05.3) and music (MUS) arrive; Stratos has no live TV.
-        extras.MapGet("/Persons", EmptyPage).WithMetadata(stub);
         extras.MapGet("/Artists", EmptyPage).WithMetadata(stub);
         extras.MapGet("/LiveTv/Channels", EmptyPage).WithMetadata(stub);
         extras.MapGet("/LiveTv/Programs", EmptyPage).WithMetadata(stub);
@@ -111,6 +107,7 @@ internal static partial class CompatExtrasEndpoints
         extras.MapPost("/ClientLog/Document", () => Results.Json(new ClientLogDocumentResponseDto(string.Empty), CompatJson.Options)).WithMetadata(stub);
 
         extras.MapGet("/Items/{itemId:guid}/Ancestors", AncestorsAsync);
+        extras.MapGet("/Videos/{itemId:guid}/AdditionalParts", AdditionalPartsAsync);
 
         extras.MapGet("/Localization/Cultures", () => Results.Json(_cultures, CompatJson.Options));
         extras.MapGet("/Localization/Countries", () => Results.Json(_countries, CompatJson.Options));
@@ -140,6 +137,28 @@ internal static partial class CompatExtrasEndpoints
             queries,
             () => Results.Json(new AllThemeMediaResult(ThemeMediaResult.Empty(itemId), ThemeMediaResult.Empty(itemId), ThemeMediaResult.Empty(itemId)), CompatJson.Options),
             cancellationToken);
+
+    private static async Task<IResult> AdditionalPartsAsync(Guid itemId, HttpRequest request, ClaimsPrincipal user,
+        IItemBrowseQueries queries, IServerDescription server, CancellationToken cancellationToken)
+    {
+        if (BrowseRequest.Guid(request.Query, "UserId") is { } requested && requested != Guid.Empty && !IsOwn(requested, user))
+        {
+            return Results.NotFound();
+        }
+
+        var profile = Profile(user);
+        if (await queries.GetAsync(itemId, profile, cancellationToken) is not { } item)
+        {
+            return Results.NotFound();
+        }
+
+        var timeline = item.Kind == ItemKind.Movie ? await MovieTimeline.LoadAsync(queries, item, profile, cancellationToken) : null;
+        var mapper = CompatBrowseEndpoints.Mapper(server);
+        BaseItemDto[] parts = timeline is null
+            ? []
+            : [.. timeline.Parts.Skip(1).Select(part => mapper.Map(part))];
+        return Results.Json(new QueryResult<BaseItemDto>(parts, parts.Length, 0), CompatJson.Options);
+    }
 
     private static async Task<IResult> AncestorsAsync(Guid itemId, ClaimsPrincipal user, IItemBrowseQueries queries, IServerDescription server, CancellationToken cancellationToken)
     {

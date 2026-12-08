@@ -4,6 +4,7 @@
 using Stratos.Core.Access;
 using Stratos.Core.Items;
 using Stratos.Core.Results;
+using Stratos.Sdk;
 
 namespace Stratos.Core.Playback;
 
@@ -23,11 +24,12 @@ public sealed class SetPlayedHandler(IContentAccessPolicy access, IMediaItemRepo
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     public async Task<Result> MarkPlayedAsync(Guid profileId, Guid itemId, CancellationToken cancellationToken = default)
     {
-        if (!await IsPlayableAsync(profileId, itemId, cancellationToken).ConfigureAwait(false))
+        if (await FindVisibleAsync(profileId, itemId, cancellationToken).ConfigureAwait(false) is not { Path: not null } item)
         {
             return MediaItemErrors.NotFound(itemId);
         }
 
+        itemId = item.Id;
         var current = await states.GetAsync(profileId, itemId, cancellationToken).ConfigureAwait(false) ?? PlaybackState.Create(profileId, itemId).Value;
         await states.SaveAsync(current.MarkPlayed(time.GetUtcNow()), cancellationToken).ConfigureAwait(false);
         gate.TryWrite(profileId, itemId, mustWrite: true);
@@ -42,11 +44,12 @@ public sealed class SetPlayedHandler(IContentAccessPolicy access, IMediaItemRepo
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     public async Task<Result> MarkUnplayedAsync(Guid profileId, Guid itemId, CancellationToken cancellationToken = default)
     {
-        if (!await IsPlayableAsync(profileId, itemId, cancellationToken).ConfigureAwait(false))
+        if (await FindVisibleAsync(profileId, itemId, cancellationToken).ConfigureAwait(false) is not { Path: not null } item)
         {
             return MediaItemErrors.NotFound(itemId);
         }
 
+        itemId = item.Id;
         if (await states.GetAsync(profileId, itemId, cancellationToken).ConfigureAwait(false) is { } current)
         {
             await states.SaveAsync(current.MarkUnplayed(), cancellationToken).ConfigureAwait(false);
@@ -61,31 +64,66 @@ public sealed class SetPlayedHandler(IContentAccessPolicy access, IMediaItemRepo
     /// <param name="profileId">The profile.</param>
     /// <param name="itemId">The item.</param>
     /// <param name="positionMs">The exact position in milliseconds, if supplied.</param>
-    /// <param name="isPlayed">The played flag, if supplied.</param>
+    /// <param name="isPlayed">The played flag, if supplied. A true flag clears the position.</param>
+    /// <param name="lastPlayedAt">The explicit last-played date, if supplied.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns>Success, an invalid position, or not found when the item is missing, unplayable or invisible.</returns>
-    public async Task<Result> UpdateAsync(Guid profileId, Guid itemId, long? positionMs, bool? isPlayed, CancellationToken cancellationToken = default)
+    /// <returns>Success, an invalid position, or not found when the item is missing or invisible.</returns>
+    public async Task<Result> UpdateAsync(
+        Guid profileId, Guid itemId, long? positionMs, bool? isPlayed, DateTimeOffset? lastPlayedAt, CancellationToken cancellationToken = default)
     {
         if (positionMs is < 0)
         {
             return PlaybackStateErrors.PositionInvalid;
         }
 
-        if (!await IsPlayableAsync(profileId, itemId, cancellationToken).ConfigureAwait(false))
+        if (await FindVisibleAsync(profileId, itemId, cancellationToken).ConfigureAwait(false) is not { } item)
         {
             return MediaItemErrors.NotFound(itemId);
         }
 
-        if (positionMs is not null || isPlayed is not null)
+        // A shared user-data edit can carry playback fields for a series or season.
+        if (item.Path is null)
         {
-            var lastPlayedAt = positionMs is not null || isPlayed == true ? time.GetUtcNow() : (DateTimeOffset?)null;
-            await states.UpdateAsync(profileId, itemId, positionMs, isPlayed, lastPlayedAt, cancellationToken).ConfigureAwait(false);
+            return Result.Success();
+        }
+
+        itemId = item.Id;
+        var current = await states.GetAsync(profileId, itemId, cancellationToken).ConfigureAwait(false);
+        var nextPosition = isPlayed == true ? 0L : positionMs;
+        var positionChanged = nextPosition is { } position && position != (current?.PositionMs ?? 0L);
+        var playedChanged = isPlayed is { } played && played != (current?.IsPlayed ?? false);
+        var markedPlayed = isPlayed == true && (playedChanged || positionChanged);
+        var dateChanged = lastPlayedAt is { } date && date != current?.LastPlayedAt;
+        if (positionChanged || playedChanged || dateChanged)
+        {
+            var updatedAt = lastPlayedAt ?? (positionChanged || markedPlayed ? time.GetUtcNow() : (DateTimeOffset?)null);
+            await states.UpdateAsync(profileId, itemId, positionChanged || markedPlayed ? nextPosition : null, playedChanged ? isPlayed : null,
+                updatedAt, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (markedPlayed)
+        {
+            gate.TryWrite(profileId, itemId, mustWrite: true);
         }
 
         return Result.Success();
     }
 
-    private async Task<bool> IsPlayableAsync(Guid profileId, Guid itemId, CancellationToken cancellationToken) =>
-        await access.CanSeeItemAsync(profileId, itemId, cancellationToken).ConfigureAwait(false)
-        && await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is { Path: not null };
+    private async Task<MediaItem?> FindVisibleAsync(Guid profileId, Guid itemId, CancellationToken cancellationToken)
+    {
+        if (!await access.CanSeeItemAsync(profileId, itemId, cancellationToken).ConfigureAwait(false)
+            || await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is not { } item)
+        {
+            return null;
+        }
+
+        if (item.Kind != ItemKind.MoviePart || item.ParentId is not { } filmId)
+        {
+            return item;
+        }
+
+        return await access.CanSeeItemAsync(profileId, filmId, cancellationToken).ConfigureAwait(false)
+            ? await items.GetByIdAsync(filmId, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
 }

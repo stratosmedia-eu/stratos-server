@@ -9,7 +9,7 @@ public interface IItemPeopleStore
     /// <summary>Lists the people of an item in credits order.</summary>
     /// <param name="itemId">The item.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns>The people; empty when none are stored.</returns>
+    /// <returns>The people with their stored person identifiers, or an empty list when there are no credits.</returns>
     Task<IReadOnlyList<ItemPerson>> ListAsync(Guid itemId, CancellationToken cancellationToken = default);
 
     /// <summary>Replaces all people of an item.</summary>

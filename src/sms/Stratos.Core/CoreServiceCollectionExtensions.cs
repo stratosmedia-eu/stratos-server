@@ -108,7 +108,6 @@ public static class CoreServiceCollectionExtensions
         services.TryAddScoped<ReportProgressHandler>();
         services.TryAddScoped<SetPlayedHandler>();
         services.TryAddScoped<HideFromContinueHandler>();
-        services.TryAddScoped<Stratos.Core.Favorites.SetFavoriteHandler>();
         services.TryAddScoped<Stratos.Core.ProfileRatings.SetProfileRatingHandler>();
         services.TryAddScoped<Stratos.Core.Storage.Queries.StoragePlacesHandler>();
         services.TryAddScoped<Stratos.Core.People.Queries.PersonDetailHandler>();

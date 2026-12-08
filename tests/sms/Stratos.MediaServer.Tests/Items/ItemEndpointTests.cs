@@ -70,6 +70,41 @@ public sealed class ItemEndpointTests : IDisposable
         all.Items.Single(item => item.Title == "Matrix").Images.Should().ContainSingle().Which.Type.Should().Be(ImageType.Primary);
     }
 
+    /// <summary>Verifies that the native A–Z index agrees with the item list and hides a library from an ungranted profile.</summary>
+    [Fact]
+    public async Task LibraryLetters_MovieSortTitleCountsMatchFilteredLists()
+    {
+        await using var world = await World.StartAsync(_folder);
+        await using var scope = world.Services.CreateAsyncScope();
+        var items = scope.ServiceProvider.GetRequiredService<IMediaItemRepository>();
+        foreach (var (title, sortTitle) in new[] { ("Æon Flux", "Æon Flux"), ("The Elite", "Élite"), ("12 Monkeys", "12 Monkeys") })
+        {
+            var item = MediaItem.Create(Guid.CreateVersion7(), world.LibraryId, ItemKind.Movie, title, world.Matrix.DateAdded, sortTitle: sortTitle).Value;
+            (await items.AddAsync(item, Cancel)).IsSuccess.Should().BeTrue();
+        }
+
+        var index = $"/api/v1/libraries/{world.LibraryId}/letters?type=movie";
+        var list = $"/api/v1/items?parentId={world.LibraryId}&type=movie";
+        var letters = await Get<IReadOnlyList<LibraryLetterDto>>(world.Client, index);
+        letters.Should().Equal(new LibraryLetterDto("#", 1), new LibraryLetterDto("A", 2), new LibraryLetterDto("E", 1), new LibraryLetterDto("M", 1));
+        foreach (var letter in letters)
+        {
+            var page = await Get<PagedResult<MediaItemSummaryDto>>(world.Client, list + $"&pageSize=1&nameStartsWith={Uri.EscapeDataString(letter.Letter)}");
+            page.TotalItems.Should().Be(letter.ItemCount);
+            page.Items.Should().ContainSingle();
+        }
+
+        var other = await Get<PagedResult<MediaItemSummaryDto>>(world.Client, list + "&nameLessThan=A");
+        other.Items.Should().ContainSingle().Which.Title.Should().Be("12 Monkeys");
+        var noShows = await Get<IReadOnlyList<LibraryLetterDto>>(world.Client, $"/api/v1/libraries/{world.LibraryId}/letters?type=series");
+        noShows.Should().BeEmpty();
+        using var guest = await world.GuestAsync();
+        using var hiddenIndex = await guest.GetAsync(index, Cancel);
+        hiddenIndex.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var badType = await world.Client.GetAsync($"/api/v1/libraries/{world.LibraryId}/letters?type=not%20a%20kind", Cancel);
+        badType.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     /// <summary>Verifies that a tagged item lists its tags (omitted when it has none) and that the tag filter finds it in any letter case (ORG-02).</summary>
     [Fact]
     public async Task List_FolderTag_ShowsTagsAndFiltersByThem()
@@ -121,6 +156,7 @@ public sealed class ItemEndpointTests : IDisposable
     [InlineData("/api/v1/items?sort=colour", "sort")]
     [InlineData("/api/v1/items?order=sideways", "order")]
     [InlineData("/api/v1/items?type=not%20a%20kind", "type")]
+    [InlineData("/api/v1/items?nameLessThan=A%00B", "nameLessThan")]
     [InlineData("/api/v1/items?pageSize=0", "page")]
     [InlineData("/api/v1/items?pageSize=101", "page")]
     [InlineData("/api/v1/items/latest?limit=0", "limit")]

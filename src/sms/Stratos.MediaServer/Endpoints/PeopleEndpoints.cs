@@ -51,9 +51,19 @@ internal static class PeopleEndpoints
             person.Kind,
             person.Ordinal,
             person.Role,
-            person.ImageUrl is null ? null : string.Create(CultureInfo.InvariantCulture, $"/api/v1/items/{itemId}/people/{person.Ordinal}/image"),
+            person.ImageUrl is null ? null : PortraitPath(itemId, person.Ordinal),
             person.Job,
-            person.Department))];
+            person.Department)
+        {
+            Id = person.PersonId,
+        })];
+
+    /// <summary>Gets the server-relative URL of a person portrait through a visible credit.</summary>
+    /// <param name="itemId">The visible item's UUID.</param>
+    /// <param name="ordinal">The person's position in its credits.</param>
+    /// <returns>The native portrait URL.</returns>
+    internal static string PortraitPath(Guid itemId, int ordinal) =>
+        string.Create(CultureInfo.InvariantCulture, $"/api/v1/items/{itemId}/people/{ordinal}/image");
 
     private static async Task<IResult> ImageAsync(
         Guid id,

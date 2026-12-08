@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) Stratos Contributors. See LICENSE in the project root.
 
+using System.Data;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Dapper;
 using Stratos.Core.Database;
 using Stratos.Core.People;
+using Stratos.Sdk;
 
 namespace Stratos.Database.Sqlite.People;
 
@@ -18,6 +20,13 @@ internal sealed class PersonStore(IDbConnectionFactory db) : IPersonStore
     private const string COUNT_VISIBLE = "SELECT COUNT(*) FROM credits AS c JOIN media_items AS i ON i.id = c.media_item_id WHERE c.person_id = @PersonId AND " + Access.Visibility.Item;
     private const string UPDATE_RECORD = "UPDATE people SET biography = @Biography, birth_date = @BirthDate, death_date = @DeathDate, birthplace = @Birthplace, main_department = @MainDepartment, external_ids = @ExternalIds, social_handles = @SocialHandles, fetched_at = @FetchedAt WHERE id = @Id";
     private const string SELECT_CREDITS = "SELECT c.media_item_id AS ItemId, i.title AS Title, i.year AS Year, c.kind AS CreditKind, c.character AS Role, c.job AS Job, c.department AS Department FROM credits AS c JOIN media_items AS i ON i.id = c.media_item_id WHERE c.person_id = @PersonId AND " + Access.Visibility.Item + " ORDER BY i.sort_title, c.position LIMIT @Limit OFFSET @Offset";
+
+    private const string VisibleCredits = "FROM credits AS c JOIN media_items AS i ON i.id = c.media_item_id WHERE c.person_id = p.id AND " + Access.Visibility.Item;
+
+    private const string SearchName = """
+        (@PersonId IS NULL OR p.id = @PersonId)
+          AND (@Name IS NULL OR stratos_lower(p.name) LIKE stratos_lower(@Name) ESCAPE '\')
+        """;
 
     /// <inheritdoc/>
     public async Task<PersonRecord?> GetAsync(Guid personId, CancellationToken cancellationToken = default)
@@ -70,6 +79,61 @@ internal sealed class PersonStore(IDbConnectionFactory db) : IPersonStore
         var total = await connection.ExecuteScalarAsync<long>(new CommandDefinition(COUNT_VISIBLE, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
         var rows = await connection.QueryAsync<CreditRow>(new CommandDefinition(SELECT_CREDITS, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
         return ([.. rows.Select(row => new PersonCredit(row.ItemId, row.Title, row.Year, PersonJobs.KindOf(row.CreditKind, row.Job), row.Role, row.Job, row.Department))], (int)total);
+    }
+
+    /// <inheritdoc/>
+    public async Task<(IReadOnlyList<PersonSearchHit> Items, int Total)> SearchAsync(
+        Guid profileId, string? name, int offset, int limit, Guid? personId = null, bool includeTotal = true,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        var term = string.IsNullOrWhiteSpace(name) ? null : name.Trim()
+            .Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+        var parameters = new DynamicParameters(new { ProfileId = profileId, Offset = offset, Limit = limit });
+        parameters.Add("PersonId", personId?.ToString("D", CultureInfo.InvariantCulture), DbType.String);
+        parameters.Add("Name", term is null ? null : "%" + term + "%", DbType.String);
+
+        await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var total = includeTotal
+            ? await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                $"SELECT count(*) FROM people AS p WHERE {SearchName} AND EXISTS (SELECT 1 {VisibleCredits})",
+                parameters, cancellationToken: cancellationToken)).ConfigureAwait(false)
+            : 0;
+        if (limit == 0 || (includeTotal && offset >= total))
+        {
+            return ([], checked((int)total));
+        }
+
+        var rows = await connection.QueryAsync<PersonSearchRow>(new CommandDefinition(
+            $"""
+            SELECT p.id AS Id, p.name AS Name, p.portrait_url IS NOT NULL AS HasPortrait, i.id AS ItemId,
+                   sample.position AS Ordinal, i.library_id AS LibraryId, l.media_type AS MediaType, i.date_added AS DateAdded
+            FROM people AS p
+            JOIN credits AS sample ON sample.id = (
+                SELECT c.id {VisibleCredits} ORDER BY c.media_item_id, c.position, c.id LIMIT 1
+            )
+            JOIN media_items AS i ON i.id = sample.media_item_id
+            JOIN libraries AS l ON l.id = i.library_id
+            WHERE {SearchName}
+            ORDER BY p.name COLLATE stratos_unicode, p.id
+            LIMIT @Limit OFFSET @Offset
+            """,
+            parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        return ([.. rows.Select(row => new PersonSearchHit(row.Id, row.Name, row.HasPortrait, row.ItemId,
+            row.Ordinal, row.LibraryId, Enum.Parse<MediaType>(row.MediaType, ignoreCase: true), row.DateAdded))], checked((int)total));
+    }
+
+    private sealed class PersonSearchRow
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public bool HasPortrait { get; set; }
+        public Guid ItemId { get; set; }
+        public int Ordinal { get; set; }
+        public Guid LibraryId { get; set; }
+        public string MediaType { get; set; } = string.Empty;
+        public DateTimeOffset DateAdded { get; set; }
     }
 
     private static PersonRecord ToRecord(Row row) => new(

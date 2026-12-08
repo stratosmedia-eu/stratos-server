@@ -39,6 +39,7 @@ public abstract class CollapsedLibraryListContract(TestDatabase database) : Repo
         await SetCollapseAsync(library.Id, true);
         var after = await queries.ListByLibraryAsync(library.Id, profile, new PageRequest(1, 20), Cancel);
         var paged = await queries.ListByLibraryAsync(library.Id, profile, new PageRequest(2, 2), Cancel);
+        var window = await queries.ListByLibraryAsync(library.Id, profile, offset: 1, limit: 300, includeTotalCount: false, Cancel);
 
         // Assert
         before.TotalItems.Should().Be(5);
@@ -49,6 +50,8 @@ public abstract class CollapsedLibraryListContract(TestDatabase database) : Repo
         entry.Year.Should().Be(2010, "the first year of its titles");
         paged.Items.Select(item => item.Title).Should().Equal("Zebra");
         paged.TotalItems.Should().Be(3);
+        window.Items.Select(item => item.Title).Should().Equal("Middle", "Zebra");
+        window.TotalCount.Should().Be(0);
     }
 
     /// <summary>

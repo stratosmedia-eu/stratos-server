@@ -117,7 +117,9 @@ public sealed class RenamedRoutesTests
                 "/Users/{userId:guid}/Items/{itemId:guid}",
                 "/Users/{userId:guid}/Items/{itemId:guid}/Intros",
                 "/Users/{userId:guid}/Items/{itemId:guid}/LocalTrailers",
+                "/Users/{userId:guid}/Items/{itemId:guid}/Rating",
                 "/Users/{userId:guid}/Items/{itemId:guid}/SpecialFeatures",
+                "/Users/{userId:guid}/Items/{itemId:guid}/UserData",
                 "/Users/{userId:guid}/PlayedItems/{itemId:guid}");
     }
 }
