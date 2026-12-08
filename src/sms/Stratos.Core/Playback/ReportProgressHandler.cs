@@ -5,8 +5,10 @@ using Stratos.Core.Access;
 using Stratos.Core.Events;
 using Stratos.Core.Items;
 using Stratos.Core.Items.Queries;
-using Stratos.Sdk;
+using Stratos.Core.Libraries;
 using Stratos.Core.Results;
+using Stratos.Core.Scanning;
+using Stratos.Sdk;
 using Stratos.Sdk.Progress;
 
 namespace Stratos.Core.Playback;
@@ -24,6 +26,8 @@ namespace Stratos.Core.Playback;
 /// <param name="options">The played and resume thresholds.</param>
 /// <param name="time">The clock.</param>
 /// <param name="browse">Reads the visible film and its playable files.</param>
+/// <param name="libraries">Loads the library of a visible film for probing.</param>
+/// <param name="scans">Runs the existing probe stages when a file length is needed.</param>
 /// <remarks>
 /// <para>
 /// <b>Rules.</b> At or beyond <see cref="ProgressOptions.PlayedAfterPercent"/> of the duration the item is played and its
@@ -42,15 +46,18 @@ public sealed class ReportProgressHandler(
     IEventPublisher events,
     ProgressOptions options,
     TimeProvider time,
-    IItemBrowseQueries browse)
+    IItemBrowseQueries browse,
+    ILibraryRepository libraries,
+    ScanPipeline scans)
 {
     /// <summary>Handles one report.</summary>
     /// <param name="profileId">The profile that is playing.</param>
     /// <param name="report">The item, the position, and whether playback is paused.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
-    /// Success, or <see cref="PlaybackStateErrors.PositionInvalid"/>, or <see cref="MediaItemErrors.NotFound(Guid)"/> when the
-    /// item does not exist, has no file, or the profile may not see it.
+    /// Success, <see cref="PlaybackStateErrors.PositionInvalid"/>, or <see cref="MediaItemErrors.NotFound(Guid)"/> for an
+    /// item the profile cannot play. A part report may return a probe error or <see cref="PlaybackStateErrors.TimelineUnavailable"/>
+    /// if an earlier file's duration is still unknown.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="report"/> is <c>null</c>.</exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
@@ -68,17 +75,34 @@ public sealed class ReportProgressHandler(
             return MediaItemErrors.NotFound(report.ItemId);
         }
 
-        var timeline = (item.Kind == ItemKind.Movie || item.Kind == ItemKind.MoviePart)
-            && await browse.GetAsync(item.Id, profileId, cancellationToken).ConfigureAwait(false) is { } visible
-            ? await MovieTimeline.LoadAsync(browse, visible, profileId, cancellationToken).ConfigureAwait(false)
-            : null;
+        var timeline = await LoadTimelineAsync(item, profileId, cancellationToken).ConfigureAwait(false);
         var ownerId = item.Id;
         var positionMs = report.PositionMs;
         var durationMs = item.DurationMs;
         if (item.Kind == ItemKind.MoviePart)
         {
-            // A file-relative report cannot be placed until the earlier files have been probed.
-            if (timeline?.OffsetOf(item.Id) is not { } offset || positionMs > long.MaxValue - offset)
+            if (timeline is null || !timeline.Parts.Any(part => part.Id == item.Id))
+            {
+                return MediaItemErrors.NotFound(item.Id);
+            }
+
+            if (timeline.OffsetOf(item.Id) is null)
+            {
+                var probed = await ProbeEarlierFilesAsync(timeline, item, cancellationToken).ConfigureAwait(false);
+                if (probed.IsFailure)
+                {
+                    return probed.Error;
+                }
+
+                timeline = await LoadTimelineAsync(item, profileId, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (timeline?.OffsetOf(item.Id) is not { } offset)
+            {
+                return PlaybackStateErrors.TimelineUnavailable;
+            }
+
+            if (positionMs > long.MaxValue - offset)
             {
                 return PlaybackStateErrors.PositionInvalid;
             }
@@ -113,6 +137,31 @@ public sealed class ReportProgressHandler(
 
         await activity.RecordAsync(profileId, ownerId, positionMs, report.IsPaused, cancellationToken).ConfigureAwait(false);
         await events.PublishAsync(new ProgressReported(profileId, ownerId, positionMs, report.IsPaused, now), cancellationToken).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    private async Task<MovieTimeline?> LoadTimelineAsync(MediaItem item, Guid profileId, CancellationToken cancellationToken) =>
+        (item.Kind == ItemKind.Movie || item.Kind == ItemKind.MoviePart)
+        && await browse.GetAsync(item.Id, profileId, cancellationToken).ConfigureAwait(false) is { } visible
+            ? await MovieTimeline.LoadAsync(browse, visible, profileId, cancellationToken).ConfigureAwait(false)
+            : null;
+
+    private async Task<Result> ProbeEarlierFilesAsync(MovieTimeline timeline, MediaItem item, CancellationToken cancellationToken)
+    {
+        if (await libraries.GetByIdAsync(item.LibraryId, cancellationToken).ConfigureAwait(false) is not { } library)
+        {
+            return MediaItemErrors.NotFound(item.Id);
+        }
+
+        foreach (var earlier in timeline.Parts.TakeWhile(part => part.Id != item.Id).Where(part => part.DurationMs is null))
+        {
+            var probe = await scans.ProbeDurationAsync(library, earlier.Id, cancellationToken).ConfigureAwait(false);
+            if (probe.IsFailure)
+            {
+                return probe.Error;
+            }
+        }
+
         return Result.Success();
     }
 

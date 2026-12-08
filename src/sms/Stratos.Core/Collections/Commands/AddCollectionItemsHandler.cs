@@ -14,7 +14,8 @@ namespace Stratos.Core.Collections.Commands;
 /// <param name="queries">Tells whether the person sees a server collection.</param>
 /// <param name="policy">Checks that the person may see the titles.</param>
 /// <param name="time">The clock.</param>
-public sealed class AddCollectionItemsHandler(ICollectionRepository collections, ICollectionQueries queries, IContentAccessPolicy policy, TimeProvider time)
+/// <param name="items">Reads the items after checking their visibility.</param>
+public sealed class AddCollectionItemsHandler(ICollectionRepository collections, ICollectionQueries queries, IContentAccessPolicy policy, TimeProvider time, IMediaItemRepository items)
 {
     /// <summary>Adds the titles.</summary>
     /// <param name="id">The collection.</param>
@@ -38,7 +39,7 @@ public sealed class AddCollectionItemsHandler(ICollectionRepository collections,
         }
 
         var itemIds = request.ItemIds ?? [];
-        var checkedItems = await CollectionEditing.CheckItemsAsync(policy, itemIds, editor, cancellationToken).ConfigureAwait(false);
+        var checkedItems = await CollectionEditing.CheckItemsAsync(policy, items, itemIds, editor, cancellationToken).ConfigureAwait(false);
         if (checkedItems.IsFailure)
         {
             return checkedItems.Error;

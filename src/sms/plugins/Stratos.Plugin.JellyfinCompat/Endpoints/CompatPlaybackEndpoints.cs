@@ -145,7 +145,7 @@ internal static partial class CompatPlaybackEndpoints
         }
 
         var playback = CompatDeviceProfiles.ToRequest(body, Long(request, "maxStreamingBitrate"), Long(request, "startTimeTicks"), Int(request, "audioStreamIndex"), Int(request, "subtitleStreamIndex"));
-        var decision = PlaybackDecider.Decide(new PlaybackSource(container, item.Streams, item.SizeBytes, item.DurationMs), playback);
+        var decision = PlaybackDecider.Decide(new PlaybackSource(container, item.Streams, item.SizeBytes, item.PlaybackDurationMs), playback);
         var reasons = CompatDeviceProfiles.ToTranscodeReasons(decision.Reasons);
         var logger = loggers.CreateLogger(typeof(CompatPlaybackEndpoints).FullName!);
         var reasonText = string.Join(',', decision.Reasons);
@@ -170,7 +170,7 @@ internal static partial class CompatPlaybackEndpoints
             return Results.Json(new PlaybackInfoResponse([CompatSubtitleDelivery.Apply(refused, device, transcoded: true, token, appDevice, userAgent)], playSessionId, NoCompatibleStream), CompatJson.Options);
         }
 
-        var started = await sessions.StartAsync(new PlaybackSessionRequest(item.Id, profile, signInId, decision, partPositionMs ?? playback.StartPositionMs, item.DurationMs), cancellationToken);
+        var started = await sessions.StartAsync(new PlaybackSessionRequest(item.Id, profile, signInId, decision, partPositionMs ?? playback.StartPositionMs, item.PlaybackDurationMs), cancellationToken);
         if (started.IsFailure)
         {
             return Results.Json(new PlaybackInfoResponse([CompatSubtitleDelivery.Apply(refused, device, transcoded: true, token, appDevice, userAgent)], playSessionId, NoCompatibleStream), CompatJson.Options);

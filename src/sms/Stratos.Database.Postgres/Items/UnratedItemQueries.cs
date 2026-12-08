@@ -17,7 +17,7 @@ internal sealed class UnratedItemQueries(IDbConnectionFactory db) : IUnratedItem
         SELECT i.id, i.title, i.kind, i.library_id, l.media_type
         FROM media_items AS i
         JOIN libraries AS l ON l.id = i.library_id
-        WHERE NOT EXISTS (
+        WHERE i.kind <> 'moviePart' AND NOT EXISTS (
             SELECT 1 FROM media_item_ratings AS r
             WHERE r.media_item_id = i.id AND r.min_age IS NOT NULL)
         """;

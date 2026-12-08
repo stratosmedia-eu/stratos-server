@@ -5,6 +5,7 @@ using Stratos.Core.Events;
 using Stratos.Core.Items;
 using Stratos.Core.Libraries;
 using Stratos.Core.Results;
+using Stratos.Sdk;
 using Stratos.Sdk.Libraries;
 
 namespace Stratos.Core.Scanning;
@@ -74,6 +75,43 @@ public sealed class ScanPipeline(
         return succeeded;
     }
 
+    /// <summary>Probes a file whose running time is needed to place a report on a film timeline.</summary>
+    /// <param name="library">The visible item's library.</param>
+    /// <param name="itemId">The file to probe.</param>
+    /// <param name="cancellationToken">Token to cancel the probe.</param>
+    /// <returns>Success when the probe stages run, or the failed stage's error.</returns>
+    public async Task<Result> ProbeDurationAsync(Library library, Guid itemId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        var item = await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false);
+        if (item is null || item.LibraryId != library.Id)
+        {
+            return MediaItemErrors.NotFound(itemId);
+        }
+
+        foreach (var stage in _stages.TakeWhile(stage => stage.Phase == ScanPhase.Probing))
+        {
+            if (item.DurationMs is not null)
+            {
+                break;
+            }
+
+            var result = await RunStageAsync(stage, library, item, cancellationToken).ConfigureAwait(false);
+            if (result.IsFailure)
+            {
+                return result.Error;
+            }
+
+            item = await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false);
+            if (item is null)
+            {
+                return MediaItemErrors.NotFound(itemId);
+            }
+        }
+
+        return Result.Success();
+    }
+
     /// <summary>Takes one item as far through the pipeline as it gets now.</summary>
     private async Task<int> RunItemAsync(Library library, PendingStage pending, CancellationToken cancellationToken)
     {
@@ -87,6 +125,11 @@ public sealed class ScanPipeline(
         while (index < _stages.Length)
         {
             var stage = _stages[index];
+            if (item.Kind == ItemKind.MoviePart && stage.Phase != ScanPhase.Probing)
+            {
+                break;
+            }
+
             var result = await RunStageAsync(stage, library, item, cancellationToken).ConfigureAwait(false);
             if (result.IsFailure)
             {
@@ -104,6 +147,12 @@ public sealed class ScanPipeline(
         }
 
         await store.SetStageAsync(item.Id, null, 0, null, null, cancellationToken).ConfigureAwait(false);
+        if (item.Kind == ItemKind.MoviePart && pending.Stage == ScanPhase.Probing)
+        {
+            // The scan's add/update event names the film. Analysis jobs need the probed file's ID.
+            await events.PublishAsync(new ItemUpdated(item.Id, library.Id, item.Kind, time.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+        }
+
         return succeeded;
     }
 

@@ -33,6 +33,26 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
     public async Task<IReadOnlyList<ScannedFile>> ListFilesAsync(Guid rootId, CancellationToken cancellationToken = default)
     {
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var parameters = new { RootId = rootId };
+        await connection.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO media_items (id, library_id, parent_id, root_id, kind, title, sort_title, year, path, index_number, external_ids, date_added, date_modified)
+            SELECT p.id, film.library_id, film.id, p.root_id, 'moviePart', film.title, film.sort_title,
+                   film.year, p.path, p.part_number, '{}', film.date_added, film.date_modified
+            FROM media_item_parts AS p JOIN media_items AS film ON film.id = p.media_item_id
+            WHERE p.root_id = @RootId AND film.kind = 'movie' AND p.part_number IS NOT NULL AND p.version_name IS NULL
+              AND NOT EXISTS (SELECT 1 FROM media_items AS part WHERE part.id = p.id)
+            ON CONFLICT DO NOTHING;
+
+            INSERT INTO media_item_files (media_item_id, size_bytes, modified_at, missing_since, next_stage, stage_attempts)
+            SELECT p.id, p.size_bytes, p.modified_at, p.missing_since, 'probing', 0
+            FROM media_item_parts AS p JOIN media_items AS part ON part.id = p.id AND part.parent_id = p.media_item_id
+            WHERE p.root_id = @RootId AND part.kind = 'moviePart'
+              AND NOT EXISTS (SELECT 1 FROM media_item_files AS f WHERE f.media_item_id = p.id)
+            ON CONFLICT (media_item_id) DO NOTHING;
+            """,
+            parameters, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
         var rows = await connection.QueryAsync<FileRow>(new CommandDefinition(
             """
             SELECT i.id AS item_id, i.path, f.size_bytes, f.modified_at, f.missing_since, NULL AS part_id
@@ -43,8 +63,8 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
             FROM media_item_parts AS p
             WHERE p.root_id = @RootId
             """,
-            new { RootId = rootId },
-            cancellationToken: cancellationToken)).ConfigureAwait(false);
+            parameters, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return [.. rows.Select(row => new ScannedFile(row.ItemId, row.Path, row.SizeBytes, row.ModifiedAt, row.MissingSince, row.PartId))];
     }
 
@@ -366,7 +386,7 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
             UPDATE media_item_files
             SET next_stage = 'fetchingMetadata', stage_attempts = 0, stage_error = NULL, stage_retry_at = NULL, lookup_retry_at = NULL
             WHERE next_stage IS NULL AND missing_since IS NULL AND lookup_retry_at IS NOT NULL AND lookup_retry_at <= @Now
-              AND media_item_id IN (SELECT id FROM media_items WHERE library_id = @LibraryId)
+              AND media_item_id IN (SELECT id FROM media_items WHERE library_id = @LibraryId AND kind <> 'moviePart')
             """,
             new { LibraryId = libraryId, Now = now },
             cancellationToken: cancellationToken)).ConfigureAwait(false);
@@ -382,6 +402,7 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
             SET next_stage = 'fetchingMetadata', stage_attempts = 0, stage_error = NULL, stage_retry_at = NULL,
                 lookup_attempts = 0, lookup_retry_at = NULL
             WHERE media_item_id = @ItemId AND missing_since IS NULL
+              AND EXISTS (SELECT 1 FROM media_items WHERE id = media_item_files.media_item_id AND kind <> 'moviePart')
             """,
             new { ItemId = itemId },
             cancellationToken: cancellationToken)).ConfigureAwait(false) > 0;
@@ -403,6 +424,7 @@ internal sealed class ScanStore(IDbConnectionFactory db) : IScanStore
             SET next_stage = 'fetchingMetadata', stage_attempts = 0, stage_error = NULL, stage_retry_at = NULL,
                 lookup_attempts = 0, lookup_retry_at = NULL
             WHERE media_item_id IN (SELECT value FROM json_each(@ItemIds)) AND missing_since IS NULL
+              AND EXISTS (SELECT 1 FROM media_items WHERE id = media_item_files.media_item_id AND kind <> 'moviePart')
             """,
             new { ItemIds = itemIds.ToArray() },
             cancellationToken: cancellationToken)).ConfigureAwait(false);

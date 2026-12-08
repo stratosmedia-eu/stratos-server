@@ -23,8 +23,8 @@ internal sealed class MediaItemQueries(IDbConnectionFactory db) : IMediaItemQuer
 {
     private const string Visible = Access.Visibility.Item;
 
-    private const string SelectSummary = """
-        SELECT i.id, i.library_id, l.media_type, i.parent_id, i.kind, i.title, i.year, i.duration_ms, i.external_ids, i.release_date, i.first_air_date, i.last_air_date, i.series_status, i.original_language, i.edition, i.popularity, i.vote_count, i.date_added,
+    private const string SelectSummary = $"""
+        SELECT i.id, i.library_id, l.media_type, i.parent_id, i.kind, i.title, i.year, {ItemBrowseQueries.TimelineDuration} AS duration_ms, i.external_ids, i.release_date, i.first_air_date, i.last_air_date, i.series_status, i.original_language, i.edition, i.popularity, i.vote_count, i.date_added,
                s.position_ms AS user_position_ms, s.is_played AS user_is_played, s.last_played_at AS user_last_played_at,
                ro.offline_since AS root_offline_since
         FROM media_items AS i
@@ -53,7 +53,7 @@ internal sealed class MediaItemQueries(IDbConnectionFactory db) : IMediaItemQuer
     // holds, and the server collections that hold at least one title of the library the profile may see, by one name order.
     // A title in several collections shows each collection once; a title in none shows itself. Profile collections do not collapse.
     private const string CollapsedEntries = $$"""
-        SELECT i.id, i.library_id, l.media_type, i.parent_id, i.kind, i.title, i.year, i.duration_ms, i.external_ids, i.date_added,
+        SELECT i.id, i.library_id, l.media_type, i.parent_id, i.kind, i.title, i.year, {{ItemBrowseQueries.TimelineDuration}} AS duration_ms, i.external_ids, i.date_added,
                s.position_ms AS user_position_ms, s.is_played AS user_is_played, s.last_played_at AS user_last_played_at,
                ro.offline_since AS root_offline_since, i.sort_title AS sort_key
         FROM media_items AS i
@@ -147,7 +147,7 @@ internal sealed class MediaItemQueries(IDbConnectionFactory db) : IMediaItemQuer
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
         var collation = await GetCollationAsync(connection, profileId, cancellationToken).ConfigureAwait(false);
         var rows = await connection.QueryAsync<ItemSummaryRow>(new CommandDefinition(
-            WithCollation(SelectSummary + " WHERE i.parent_id = @ParentId AND " + Visible + OrderByNumberThenTitle, collation),
+            WithCollation(SelectSummary + " WHERE i.parent_id = @ParentId AND i.kind <> 'moviePart' AND " + Visible + OrderByNumberThenTitle, collation),
             new { ParentId = parentId, ProfileId = profileId },
             cancellationToken: cancellationToken)).ConfigureAwait(false);
         return [.. rows.Select(row => row.ToSummaryDto())];
@@ -165,7 +165,7 @@ internal sealed class MediaItemQueries(IDbConnectionFactory db) : IMediaItemQuer
         // No profile asks (the empty identifier joins no progress); the caller picks the audience, see the interface.
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
         var rows = await connection.QueryAsync<ItemSummaryRow>(new CommandDefinition(
-            SelectSummary + " WHERE i.id IN (SELECT value FROM json_each(@Ids))",
+            SelectSummary + " WHERE i.kind <> 'moviePart' AND i.id IN (SELECT value FROM json_each(@Ids))",
             new { ProfileId = Guid.Empty, Ids = JsonSerializer.Serialize(ids.Select(id => id.ToString("D", CultureInfo.InvariantCulture)).Distinct(StringComparer.Ordinal)) },
             cancellationToken: cancellationToken)).ConfigureAwait(false);
         return [.. rows.Select(row => row.ToSummaryDto())];
@@ -245,7 +245,7 @@ internal sealed class MediaItemQueries(IDbConnectionFactory db) : IMediaItemQuer
             cancellationToken: cancellationToken)).ConfigureAwait(false)).ToArray();
 
         var childCount = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-            "SELECT count(*) FROM media_items AS i WHERE i.parent_id = @Id AND " + Visible, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
+            "SELECT count(*) FROM media_items AS i WHERE i.parent_id = @Id AND i.kind <> 'moviePart' AND " + Visible, parameters, cancellationToken: cancellationToken)).ConfigureAwait(false);
         return row.ToDetailDto(streams, rating, checked((int)childCount), subtitles, companies, productionCountries, keywords);
     }
 }

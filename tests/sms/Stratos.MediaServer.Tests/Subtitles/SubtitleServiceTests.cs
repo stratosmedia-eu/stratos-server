@@ -349,14 +349,26 @@ public sealed class SubtitleServiceTests : IDisposable
     }
 
     /// <summary>Verifies (D6) that a film with an embedded text track is queued once as a low-priority <c>subtitles.extract</c> job.</summary>
-    [Fact]
-    public async Task HandleAsync_FilmWithEmbeddedText_QueuesOneExtractJob()
+    /// <param name="moviePart">Whether the embedded stream is in an extra file.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_VideoWithEmbeddedText_QueuesOneExtractJob(bool moviePart)
     {
         // Arrange
         Assert.SkipUnless(TestFfmpeg.IsInstalled, TestFfmpeg.Missing);
         await using var world = await StreamWorld.StartAsync(_folder);
-        var item = await AddItemWithSidecarAsync(world, "Gamma.en.ass", Encoding.UTF8.GetBytes("[Script Info]\n"), "ass", "eng");
-        await world.Services.GetRequiredService<IMediaItemRepository>().ReplaceStreamsAsync(
+        var items = world.Services.GetRequiredService<IMediaItemRepository>();
+        var item = moviePart
+            ? MediaItem.Create(Guid.CreateVersion7(), world.LocalLibrary.Id, ItemKind.MoviePart, "Film", _modified,
+                world.LocalFilm.Id, rootId: world.LocalLibrary.Roots[0].Id, path: "Film-cd2.mkv").Value
+            : world.LocalFilm;
+        if (moviePart)
+        {
+            (await items.AddAsync(item, Cancel)).IsSuccess.Should().BeTrue();
+        }
+
+        await items.ReplaceStreamsAsync(
             item.Id,
             [
                 MediaStream.Create(0, MediaStreamKind.Video, "h264", width: 320, height: 240).Value,
@@ -368,7 +380,7 @@ public sealed class SubtitleServiceTests : IDisposable
         var enqueuer = new SubtitleExtractEnqueuer(queue, world.Services.GetRequiredService<SubtitleService>());
 
         // Act
-        await enqueuer.HandleAsync(new ItemAdded(item.Id, Guid.Empty, ItemKind.Movie, _modified), Cancel);
+        await enqueuer.HandleAsync(new ItemUpdated(item.Id, item.LibraryId, item.Kind, _modified), Cancel);
 
         // Assert
         queue.Requests.Should().ContainSingle()

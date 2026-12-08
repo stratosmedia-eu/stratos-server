@@ -308,8 +308,8 @@ internal sealed class BaseItemMapper(string serverId)
         {
             Container = item.Container,
             Size = item.SizeBytes,
-            RunTimeTicks = item.DurationMs is { } duration ? ToTicks(duration) : null,
-            Bitrate = item.SizeBytes is > 0 and var size && item.DurationMs is > 0 and var length ? (int)Math.Min(int.MaxValue, size * 8_000 / length) : null,
+            RunTimeTicks = item.PlaybackDurationMs is { } duration ? ToTicks(duration) : null,
+            Bitrate = item.SizeBytes is > 0 and var size && item.PlaybackDurationMs is > 0 and var length ? (int)Math.Min(int.MaxValue, size * 8_000 / length) : null,
             DefaultAudioStreamIndex = streams.Where(stream => stream.Type == "Audio").OrderByDescending(stream => stream.IsDefault).Select(stream => (int?)stream.Index).FirstOrDefault(),
         };
 

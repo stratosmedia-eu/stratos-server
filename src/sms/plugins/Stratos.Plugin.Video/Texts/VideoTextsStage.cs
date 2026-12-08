@@ -68,7 +68,7 @@ internal sealed class VideoTextsStage(
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(item);
-        if (library.MediaType != MediaType.Video || library.Content == LibraryContent.HomeVideos)
+        if (library.MediaType != MediaType.Video || library.Content == LibraryContent.HomeVideos || item.Kind == ItemKind.MoviePart)
         {
             return Result.Success();
         }

@@ -5,6 +5,7 @@ using Stratos.Core.Access;
 using Stratos.Core.Collections.Queries;
 using Stratos.Core.Items;
 using Stratos.Core.Results;
+using Stratos.Sdk;
 
 namespace Stratos.Core.Collections.Commands;
 
@@ -47,11 +48,12 @@ internal static class CollectionEditing
 
     /// <summary>Checks that the person may see every title they want to add (DECISIONS.md D-13): a title they cannot see does not exist for them.</summary>
     /// <param name="policy">The visibility filter.</param>
+    /// <param name="items">Reads a title once it passed the visibility check.</param>
     /// <param name="itemIds">The titles.</param>
     /// <param name="editor">Who asks.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Success, <see cref="CollectionErrors.TooManyItems"/>, or <see cref="MediaItemErrors.NotFound"/> for the first title that fails.</returns>
-    internal static async Task<Result> CheckItemsAsync(IContentAccessPolicy policy, IReadOnlyList<Guid> itemIds, CollectionEditor editor, CancellationToken cancellationToken)
+    internal static async Task<Result> CheckItemsAsync(IContentAccessPolicy policy, IMediaItemRepository items, IReadOnlyList<Guid> itemIds, CollectionEditor editor, CancellationToken cancellationToken)
     {
         if (itemIds.Count > Collection.MaxItems)
         {
@@ -60,7 +62,9 @@ internal static class CollectionEditing
 
         foreach (var itemId in itemIds.Distinct())
         {
-            if (!await policy.CanSeeItemAsync(editor.ProfileId, itemId, cancellationToken).ConfigureAwait(false))
+            if (!await policy.CanSeeItemAsync(editor.ProfileId, itemId, cancellationToken).ConfigureAwait(false)
+                || await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is not { Kind: var kind }
+                || kind == ItemKind.MoviePart)
             {
                 return MediaItemErrors.NotFound(itemId);
             }

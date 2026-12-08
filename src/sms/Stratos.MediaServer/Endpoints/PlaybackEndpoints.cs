@@ -104,7 +104,7 @@ internal static partial class PlaybackEndpoints
             return ProblemResult.From(PlaybackErrors.NotPlayable);
         }
 
-        return Results.Ok(PlaybackQualityOptions.For(new PlaybackSource(container, item.Streams, item.SizeBytes, item.DurationMs)));
+        return Results.Ok(PlaybackQualityOptions.For(new PlaybackSource(container, item.Streams, item.SizeBytes, item.PlaybackDurationMs)));
     }
 
     private static async Task<IResult> PlaybackInfoAsync(
@@ -167,13 +167,13 @@ internal static partial class PlaybackEndpoints
         var sourceId = item.Id;
         var ffmpegResult = await ffmpeg.GetAsync(cancellationToken);
         var canEncodeHevc = ffmpegResult.Toolchain?.Capabilities.CanEncode("libx265") == true;
-        var decision = PlaybackDecider.Decide(new PlaybackSource(container, item.Streams, item.SizeBytes, item.DurationMs), request, canEncodeHevc);
+        var decision = PlaybackDecider.Decide(new PlaybackSource(container, item.Streams, item.SizeBytes, item.PlaybackDurationMs), request, canEncodeHevc);
         var logger = loggers.CreateLogger(typeof(PlaybackEndpoints));
         var reasons = string.Join(',', decision.Reasons);
         var profileName = ForLog(request.DeviceProfile.Name);
         LogDecision(logger, id, profileName, decision.Method, reasons);
 
-        var token = await tokens.IssueAsync(sourceId, profileId, signInId, item.DurationMs, cancellationToken);
+        var token = await tokens.IssueAsync(sourceId, profileId, signInId, item.PlaybackDurationMs, cancellationToken);
         if (token.IsFailure)
         {
             return ProblemResult.From(token.Error);
@@ -193,7 +193,7 @@ internal static partial class PlaybackEndpoints
         }
         else
         {
-            var started = await sessions.StartAsync(new PlaybackSessionRequest(sourceId, profileId, signInId, decision, partPositionMs ?? request.StartPositionMs, item.DurationMs), cancellationToken);
+            var started = await sessions.StartAsync(new PlaybackSessionRequest(sourceId, profileId, signInId, decision, partPositionMs ?? request.StartPositionMs, item.PlaybackDurationMs), cancellationToken);
             if (started.IsFailure)
             {
                 return ProblemResult.From(started.Error);
@@ -220,13 +220,13 @@ internal static partial class PlaybackEndpoints
             ContentType = contentType,
             Reasons = decision.Reasons,
             Streams = item.Streams,
-            DurationMs = item.DurationMs,
+            DurationMs = item.PlaybackDurationMs,
             AudioStreamIndex = decision.AudioStreamIndex,
             SubtitleStreamIndex = decision.SubtitleStreamIndex,
             SessionId = sessionId,
             ServerId = server.Id,
             Load = new ServerLoadDto(hls.Count, Math.Max(0, hlsOptions.Value.MaxSessions - hls.Count)),
-            Bitrate = item.SizeBytes is > 0 && item.DurationMs is > 0 ? item.SizeBytes.Value * 8000 / item.DurationMs.Value : null,
+            Bitrate = item.SizeBytes is > 0 and var size && item.PlaybackDurationMs is > 0 and var duration ? size * 8000 / duration : null,
             VideoWidth = top?.Width,
             VideoHeight = top?.Height,
             Hdr = top?.Hdr is { } hdr && hdr != HdrFormat.Sdr ? hdr : null,

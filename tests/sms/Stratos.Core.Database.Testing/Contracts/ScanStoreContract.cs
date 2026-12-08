@@ -7,6 +7,7 @@ using Stratos.Core.Items.Queries;
 using Stratos.Core.Scanning;
 using Stratos.Sdk;
 using Stratos.Sdk.Libraries;
+using Stratos.Sdk.Paging;
 using Stratos.Sdk.Playback;
 
 namespace Stratos.Core.Database.Testing.Contracts;
@@ -386,6 +387,56 @@ public abstract class ScanStoreContract(TestDatabase database) : RepositoryContr
         (deleted, deletedAgain).Should().Be((true, false));
         afterPart.Should().Be(2, "the item and the second part");
         (await store.ListFilesAsync(root.Id, Cancel)).Should().BeEmpty();
+    }
+
+    /// <summary>Verifies the total film duration, scanner repair, and removal of the projection when a scan row or film is deleted.</summary>
+    [Fact]
+    public async Task MoviePart_RepairsMissingPlaybackRowAndFollowsTheScanLifetime()
+    {
+        var store = await GetAsync<IScanStore>();
+        var items = await GetAsync<IMediaItemRepository>();
+        var browse = await GetAsync<IItemBrowseQueries>();
+        var library = await SeedLibraryAsync();
+        var profile = (await SeedAccountAsync()).Profiles[0].Id;
+        var root = library.Roots[0];
+        var film = await SeedItemAsync(library.Id, root.Id, title: "First");
+        var other = await SeedItemAsync(library.Id, root.Id, title: "Other");
+        (await items.UpdateAsync(film.WithDuration(100_000).Value, Cancel)).IsSuccess.Should().BeTrue();
+        (await items.UpdateAsync(other.WithDuration(120_000).Value, Cancel)).IsSuccess.Should().BeTrue();
+        var part = new ItemPart(Guid.CreateVersion7(), film.Id, root.Id, "second.mkv", 2, null, 2, _modified);
+        await store.AddPartAsync(part, Cancel);
+        var playable = await items.GetByIdAsync(part.Id, Cancel);
+        Assert.NotNull(playable);
+        (await store.QueueMetadataAsync(part.Id, Cancel)).Should().BeFalse();
+        (await store.QueueMetadataManyAsync([part.Id], Cancel)).Should().Be(0);
+        await store.SetStageAsync(part.Id, null, 0, null, null, Cancel);
+        await store.SetLookupAsync(part.Id, 1, _now.AddMinutes(-1), Cancel);
+        (await store.RequeueDueLookupsAsync(library.Id, _now, Cancel)).Should().Be(0);
+        (await items.UpdateAsync(playable.WithDuration(50_000).Value, Cancel)).IsSuccess.Should().BeTrue();
+
+        var query = new BrowseQuery { ParentId = library.Id, ProfileId = profile, Sort = [new BrowseSort(BrowseSortField.Duration)] };
+        var sorted = await browse.QueryAsync(query, Cancel);
+        sorted.Items.Select(item => (item.Id, item.DurationMs)).Should().Equal((other.Id, 120_000L), (film.Id, 150_000L));
+        var summaries = await (await GetAsync<IMediaItemQueries>()).ListByLibraryAsync(library.Id, profile, new PageRequest(1, 10), Cancel);
+        summaries.Items.Single(item => item.Id == film.Id).DurationMs.Should().Be(150_000);
+        (await (await GetAsync<IUnratedItemQueries>()).ListAsync(new PageRequest(1, 100), Cancel)).Items.Should().NotContain(item => item.Id == part.Id);
+
+        (await items.DeleteAsync(part.Id, Cancel)).Should().BeTrue();
+        (await items.GetByIdAsync(part.Id, Cancel)).Should().BeNull();
+        (await store.ListFilesAsync(root.Id, Cancel)).Should().ContainSingle(file => file.PartId == part.Id);
+        var repaired = await items.GetByIdAsync(part.Id, Cancel);
+        Assert.NotNull(repaired);
+        (repaired.Kind, repaired.ParentId, repaired.Path).Should().Be((ItemKind.MoviePart, film.Id, part.Path));
+        (await store.ListDueStagesAsync(library.Id, _now, 3, Cancel)).Should().Contain(stage => stage.ItemId == part.Id && stage.Stage == ScanPhase.Probing);
+
+        (await store.DeletePartAsync(part.Id, Cancel)).Should().BeTrue();
+        (await items.GetByIdAsync(part.Id, Cancel)).Should().BeNull();
+        (await store.ListFilesAsync(root.Id, Cancel)).Should().NotContain(file => file.PartId == part.Id);
+
+        await store.AddPartAsync(part, Cancel);
+        (await items.DeleteAsync(film.Id, Cancel)).Should().BeTrue();
+        (await items.GetByIdAsync(part.Id, Cancel)).Should().BeNull();
+        (await store.ListFilesAsync(root.Id, Cancel)).Should().NotContain(file => file.ItemId == film.Id || file.PartId == part.Id);
     }
 
     /// <summary>Verifies that promoting makes the best part the main file: one that is there before one that is missing, then the lowest number.</summary>

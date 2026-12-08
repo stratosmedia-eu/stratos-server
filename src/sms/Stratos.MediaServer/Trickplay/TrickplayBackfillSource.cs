@@ -19,7 +19,7 @@ internal sealed class TrickplayBackfillSource(IOptions<StratosOptions> options) 
     public string JobKind => TrickplayJobHandler.JobKind;
 
     /// <inheritdoc/>
-    public IReadOnlyCollection<ItemKind> ItemKinds { get; } = [ItemKind.Movie, ItemKind.Episode, ItemKind.HomeVideo];
+    public IReadOnlyCollection<ItemKind> ItemKinds { get; } = [ItemKind.Movie, ItemKind.MoviePart, ItemKind.Episode, ItemKind.HomeVideo];
 
     /// <inheritdoc/>
     public bool IsAvailable() => true;

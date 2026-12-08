@@ -13,6 +13,11 @@ public static class PlaybackStateErrors
         "playbackState.positionInvalid",
         "A playback position cannot be negative.");
 
+    /// <summary>Gets the error when the probe cannot determine a preceding file's running time.</summary>
+    public static Error TimelineUnavailable { get; } = Error.Unprocessable(
+        "playbackState.timelineUnavailable",
+        "The running time of an earlier part is unavailable. Try again after the film has been probed.");
+
     /// <summary>Gets the error for a stored personal rating outside 0 to 100, or a rating outside 1 to 10.</summary>
     public static Error RatingInvalid { get; } = Error.Validation(
         "playbackState.ratingInvalid",

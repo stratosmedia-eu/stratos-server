@@ -50,7 +50,10 @@ internal static class NameCleaner
     {
         ArgumentNullException.ThrowIfNull(name);
 
-        if (name.Length == 0)
+        // Both year forms require one of these ASCII prefixes. Movie parsing cleans each grouping folder, so
+        // reject names without either prefix before searching every position with the date expressions.
+        if (name.Length > NamingRegex.MaxInputLength
+            || (!name.Contains("19", StringComparison.Ordinal) && !name.Contains("20", StringComparison.Ordinal)))
         {
             return new NameAndYear(name, null);
         }

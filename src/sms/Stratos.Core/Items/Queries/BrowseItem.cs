@@ -42,6 +42,12 @@ public sealed record BrowseItem
     /// <summary>Gets the duration in milliseconds.</summary>
     public long? DurationMs { get; init; }
 
+    /// <summary>Gets the running time of the item's own file when it represents a stacked film.</summary>
+    public long? FileDurationMs { get; init; }
+
+    /// <summary>Gets the running time to use when playing the item's own file.</summary>
+    public long? PlaybackDurationMs => MoviePartCount > 1 ? FileDurationMs : DurationMs;
+
     /// <summary>Gets the number among the siblings (the episode in its season, the season in its series).</summary>
     public int? IndexNumber { get; init; }
 

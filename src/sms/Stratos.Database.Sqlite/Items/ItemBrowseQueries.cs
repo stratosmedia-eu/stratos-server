@@ -84,8 +84,22 @@ internal sealed partial class ItemBrowseQueries(IDbConnectionFactory db) : IItem
         LIMIT 1
         """;
 
-    private const string SelectItem = """
-        SELECT i.id, i.library_id, l.media_type, i.parent_id, i.kind, i.title, i.sort_title, i.year, i.duration_ms,
+    // A stack's position belongs to the film. Count the standalone file only when the scan has no numbered part 1.
+    internal const string TimelineDuration = """
+        CASE WHEN i.kind = 'movie' THEN (
+            SELECT CASE
+                WHEN count(*) = 0 OR (count(*) = 1 AND min(part.part_number) = 1) THEN i.duration_ms
+                WHEN count(file.duration_ms) <> count(*) THEN NULL
+                WHEN min(part.part_number) = 1 THEN CAST(sum(file.duration_ms) AS bigint)
+                ELSE CAST(i.duration_ms + sum(file.duration_ms) AS bigint)
+            END
+            FROM media_item_parts AS part JOIN media_items AS file ON file.id = part.id
+            WHERE part.media_item_id = i.id AND part.missing_since IS NULL AND file.kind = 'moviePart'
+        ) ELSE i.duration_ms END
+        """;
+
+    private const string SelectItem = $"""
+        SELECT i.id, i.library_id, l.media_type, i.parent_id, i.kind, i.title, i.sort_title, i.year, {TimelineDuration} AS duration_ms, i.duration_ms AS file_duration_ms,
                i.index_number, i.index_number_end, i.path, i.external_ids, i.date_added, i.date_modified, f.size_bytes,
                p.kind AS parent_kind, p.title AS parent_title, p.index_number AS parent_index_number,
                p.parent_id AS grandparent_id, g.title AS grandparent_title,
@@ -151,7 +165,7 @@ internal sealed partial class ItemBrowseQueries(IDbConnectionFactory db) : IItem
         Guid profileId, Guid libraryId, IReadOnlyList<ItemKind> kinds, CancellationToken cancellationToken = default)
     {
         var parameters = new DynamicParameters(new { ProfileId = profileId, LibraryId = libraryId });
-        var where = new StringBuilder("i.library_id = @LibraryId AND i.parent_id IS NULL AND ").Append(Visibility.Item);
+        var where = new StringBuilder("i.library_id = @LibraryId AND i.parent_id IS NULL AND i.kind <> 'moviePart' AND ").Append(Visibility.Item);
         AddKinds(kinds, where, parameters);
 
         await using var connection = await db.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -533,7 +547,7 @@ internal sealed partial class ItemBrowseQueries(IDbConnectionFactory db) : IItem
                 BrowseSortField.LastPlayed => "s.last_played_at IS NULL, s.last_played_at" + direction,
                 BrowseSortField.PlayCount => "COALESCE(s.play_count, 0)" + direction,
                 BrowseSortField.CommunityRating => "t.community_rating IS NULL, t.community_rating" + direction,
-                BrowseSortField.Duration => "i.duration_ms IS NULL, i.duration_ms" + direction,
+                BrowseSortField.Duration => "duration_ms" + direction + " NULLS LAST",
                 BrowseSortField.Random => "random()",
                 _ => throw new ArgumentOutOfRangeException(nameof(sort), key.Field, "Unknown sort field."),
             }).Append(", ");

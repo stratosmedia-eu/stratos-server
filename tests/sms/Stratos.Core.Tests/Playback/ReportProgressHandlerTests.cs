@@ -5,8 +5,13 @@ using NSubstitute;
 using Stratos.Core.Access;
 using Stratos.Core.Events;
 using Stratos.Core.Items;
+using Stratos.Core.Items.Queries;
+using Stratos.Core.Libraries;
 using Stratos.Core.Playback;
+using Stratos.Core.Results;
+using Stratos.Core.Scanning;
 using Stratos.Sdk;
+using Stratos.Sdk.Libraries;
 using Stratos.Sdk.Progress;
 
 namespace Stratos.Core.Tests.Playback;
@@ -203,6 +208,106 @@ public sealed class ReportProgressHandlerTests
         gate.TryWrite(_profile, _item.Id, mustWrite: false).Should().BeFalse();
     }
 
-    private ReportProgressHandler NewHandler() =>
-        new(_access, _items, _states, new ProgressWriteGate(_options, _time), new PlayActivityRecorder(Substitute.For<IPlayActivityStore>(), _time), _events, _options, _time, Substitute.For<Stratos.Core.Items.Queries.IItemBrowseQueries>());
+    /// <summary>Verifies that a film position selects its file from the individual running times, even when the displayed duration is the sum.</summary>
+    [Fact]
+    public async Task Timeline_PlaybackDurationAndOffsets_FollowTheFileOrder()
+    {
+        var part = Part();
+        var primary = Row(_item, Duration + part.DurationMs, Duration);
+        var browse = Substitute.For<IItemBrowseQueries>();
+        browse.QueryAsync(Arg.Any<BrowseQuery>(), Cancel).Returns(new BrowsePage([Row(part, part.DurationMs)], 0));
+
+        var timeline = await MovieTimeline.LoadAsync(browse, primary, _profile, Cancel);
+
+        Assert.NotNull(timeline);
+        timeline.DurationMs.Should().Be(Duration + part.DurationMs);
+        timeline.OffsetOf(part.Id).Should().Be(Duration);
+        timeline.Locate(Duration - 1).Part.Id.Should().Be(_item.Id);
+        var atBoundary = timeline.Locate(Duration);
+        (atBoundary.Part.Id, atBoundary.PositionMs).Should().Be((part.Id, 0L));
+        var beyondEnd = timeline.Locate(long.MaxValue);
+        beyondEnd.PositionMs.Should().Be(part.DurationMs);
+    }
+
+    /// <summary>Verifies that an earlier file is probed before a second-file report is written against the film.</summary>
+    [Fact]
+    public async Task HandleAsync_UnprobedFirstFile_ProbesThenSavesFilmProgress()
+    {
+        var part = Part();
+        var root = LibraryRoot.Create(_item.RootId.GetValueOrDefault(), StorageKind.Local, "/films").Value;
+        var library = Library.Create(_item.LibraryId, "Films", MediaType.Video, [root], "stratos.plugin.video", _start, content: LibraryContent.Films).Value;
+        var libraries = Substitute.For<ILibraryRepository>();
+        libraries.GetByIdAsync(library.Id, Cancel).Returns(library);
+        var original = MediaItem.Create(_item.Id, _item.LibraryId, _item.Kind, _item.Title, _start,
+            rootId: root.Id, path: _item.Path).Value;
+        var probe = Substitute.For<IScanStage>();
+        probe.Phase.Returns(ScanPhase.Probing);
+        var probed = false;
+        probe.RunAsync(library, original, Cancel).Returns(_ =>
+        {
+            probed = true;
+            return Result.Success();
+        });
+        _items.GetByIdAsync(_item.Id, Cancel).Returns(_ => probed ? _item : original);
+        _items.GetByIdAsync(part.Id, Cancel).Returns(part);
+        _access.CanSeeItemAsync(_profile, part.Id, Cancel).Returns(true);
+        var browse = Substitute.For<IItemBrowseQueries>();
+        var partRow = Row(part, part.DurationMs);
+        browse.GetAsync(part.Id, _profile, Cancel).Returns(partRow);
+        browse.GetAsync(_item.Id, _profile, Cancel).Returns(_ => Row(_item, probed ? Duration + part.DurationMs : null, probed ? Duration : null));
+        browse.QueryAsync(Arg.Any<BrowseQuery>(), Cancel).Returns(new BrowsePage([partRow], 0));
+
+        var result = await NewHandler(browse, libraries, [probe]).HandleAsync(_profile, new ProgressReport(part.Id, 10 * Minute, IsPaused: true), Cancel);
+
+        result.IsSuccess.Should().BeTrue();
+        await probe.Received(1).RunAsync(library, original, Cancel);
+        await _states.Received(1).SaveAsync(Arg.Is<PlaybackState>(state =>
+            state.MediaItemId == _item.Id && state.PositionMs == Duration + 10 * Minute && !state.IsPlayed), Cancel);
+    }
+
+    /// <summary>Verifies that a visible part reads and marks the film's single playback state.</summary>
+    [Fact]
+    public async Task ReadAndMarkPlayed_Part_UsesTheParentFilm()
+    {
+        var part = Part();
+        _items.GetByIdAsync(part.Id, Cancel).Returns(part);
+        _access.CanSeeItemAsync(_profile, part.Id, Cancel).Returns(true);
+        _states.GetAsync(_profile, _item.Id, Cancel).Returns(PlaybackState.Create(_profile, _item.Id, Duration + Minute).Value);
+
+        var progress = await new GetItemProgressHandler(_access, _items, _states).HandleAsync(_profile, part.Id, Cancel);
+        var marked = await new SetPlayedHandler(_access, _items, _states, new ProgressWriteGate(_options, _time), _time)
+            .MarkPlayedAsync(_profile, part.Id, Cancel);
+
+        progress.Value.PositionMs.Should().Be(Duration + Minute);
+        marked.IsSuccess.Should().BeTrue();
+        await _states.Received(1).SaveAsync(Arg.Is<PlaybackState>(state => state.MediaItemId == _item.Id && state.IsPlayed && state.PositionMs == 0), Cancel);
+        await _states.DidNotReceive().GetAsync(_profile, part.Id, Cancel);
+    }
+
+    private MediaItem Part() =>
+        MediaItem.Create(Guid.CreateVersion7(), _item.LibraryId, ItemKind.MoviePart, _item.Title, _start, _item.Id,
+            rootId: _item.RootId, path: "Dune/Dune-cd2.mkv", durationMs: 40 * Minute, indexNumber: 2).Value;
+
+    private static BrowseItem Row(MediaItem item, long? duration, long? fileDuration = null) =>
+        new()
+        {
+            Id = item.Id,
+            LibraryId = item.LibraryId,
+            Kind = item.Kind,
+            MediaType = MediaType.Video,
+            Title = item.Title,
+            SortTitle = item.SortTitle,
+            DateAdded = item.DateAdded,
+            DateModified = item.DateModified,
+            ParentId = item.ParentId,
+            IndexNumber = item.IndexNumber,
+            MoviePartCount = item.Kind == ItemKind.Movie ? 2 : 0,
+            DurationMs = duration,
+            FileDurationMs = fileDuration,
+        };
+
+    private ReportProgressHandler NewHandler(IItemBrowseQueries? browse = null, ILibraryRepository? libraries = null, IReadOnlyList<IScanStage>? stages = null) =>
+        new(_access, _items, _states, new ProgressWriteGate(_options, _time), new PlayActivityRecorder(Substitute.For<IPlayActivityStore>(), _time),
+            _events, _options, _time, browse ?? Substitute.For<IItemBrowseQueries>(), libraries ?? Substitute.For<ILibraryRepository>(),
+            new ScanPipeline(stages ?? [], _items, Substitute.For<IScanStore>(), _events, _time, new LibraryScanOptions()));
 }

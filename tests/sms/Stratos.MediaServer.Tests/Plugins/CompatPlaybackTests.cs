@@ -143,6 +143,8 @@ public sealed class CompatPlaybackTests : IDisposable
         using var compatFilm = await world.SendAsync(HttpMethod.Get, $"/Items/{film.Id:N}", token);
         using var compatFilmDocument = JsonDocument.Parse(await compatFilm.Content.ReadAsStringAsync(Cancel));
         compatFilmDocument.RootElement.GetProperty("PartCount").GetInt32().Should().Be(2);
+        compatFilmDocument.RootElement.GetProperty("RunTimeTicks").GetInt64().Should().Be(5_000_000_000);
+        compatFilmDocument.RootElement.GetProperty("MediaSources")[0].GetProperty("RunTimeTicks").GetInt64().Should().Be(3_000_000_000);
         using var compatInfo = await world.SendAsync(HttpMethod.Get, $"/Items/{film.Id:N}/PlaybackInfo?StartTimeTicks=3200000000", token);
         using var compatDocument = JsonDocument.Parse(await compatInfo.Content.ReadAsStringAsync(Cancel));
         compatDocument.RootElement.GetProperty("MediaSources")[0].GetProperty("Id").GetString().Should().Be(partId.ToString("N"));
@@ -165,6 +167,17 @@ public sealed class CompatPlaybackTests : IDisposable
         var saved = await native.GetFromJsonAsync<UserItemDataDto>($"/api/v1/accounts/me/progress/{film.Id}", StratosJson.Options, Cancel);
         Assert.NotNull(saved);
         (saved.PositionMs, saved.IsPlayed).Should().Be((320_000L, false));
+        var nativeResume = await native.GetFromJsonAsync<MediaItemSummaryDto[]>("/api/v1/accounts/me/continue", StratosJson.Options, Cancel);
+        var nativeContinuing = nativeResume.Should().ContainSingle().Subject;
+        (nativeContinuing.Id, nativeContinuing.DurationMs).Should().Be((film.Id, 500_000L));
+        using var partWatchlist = await native.PutAsync($"/api/v1/accounts/me/watchlist/{partId}", null, Cancel);
+        partWatchlist.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var resume = await world.SendAsync(HttpMethod.Get, "/UserItems/Resume", token);
+        using var resumeDocument = JsonDocument.Parse(await resume.Content.ReadAsStringAsync(Cancel));
+        var continuing = resumeDocument.RootElement.GetProperty("Items").EnumerateArray().Should().ContainSingle().Subject;
+        continuing.GetProperty("Id").GetString().Should().Be(film.Id.ToString("N"));
+        continuing.GetProperty("RunTimeTicks").GetInt64().Should().Be(5_000_000_000);
+        continuing.GetProperty("UserData").GetProperty("PlayedPercentage").GetDouble().Should().Be(64);
         using var finished = await native.PostAsJsonAsync("/api/v1/accounts/me/progress",
             new ProgressReport(partId, 190_000, IsPaused: true), StratosJson.Options, Cancel);
         finished.StatusCode.Should().Be(HttpStatusCode.NoContent);

@@ -149,7 +149,7 @@ internal sealed partial class TrickplayJobHandler(
     /// <summary>Gets whether the item is a kind that has a video picture to take thumbnails from.</summary>
     /// <param name="kind">The item's kind.</param>
     /// <returns><c>true</c> for films, episodes, and home videos.</returns>
-    internal static bool IsVideo(ItemKind kind) => kind == ItemKind.Movie || kind == ItemKind.Episode || kind == ItemKind.HomeVideo;
+    internal static bool IsVideo(ItemKind kind) => kind == ItemKind.Movie || kind == ItemKind.MoviePart || kind == ItemKind.Episode || kind == ItemKind.HomeVideo;
 
     /// <summary>Reads the manifest of an item's sprites.</summary>
     /// <param name="directory">The item's sprite folder.</param>

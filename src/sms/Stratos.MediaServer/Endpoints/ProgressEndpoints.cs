@@ -25,11 +25,14 @@ internal static class ProgressEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithSummary("Report playback progress")
             .WithDescription(
                 "Where the profile is in an item (`itemId`, `positionMs`, `isPaused`). Clients report every few seconds and when playback pauses or ends. "
                 + "At 90 % of the duration the item is played and its position resets; under 2 minutes it counts as not started. "
-                + "The server writes at most once per 10 seconds per item, except for pause and played. Answers 204.");
+                + "The server writes at most once per 10 seconds per item, except for pause and played. "
+                + "For a file-relative report on a stacked film, the server probes earlier files when their running times are missing. "
+                + "Answers 204 when accepted or 422 if the probe cannot determine a required running time.");
         me.MapGet("/progress/{itemId:guid}", GetAsync)
             .Produces<UserItemDataDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status403Forbidden)

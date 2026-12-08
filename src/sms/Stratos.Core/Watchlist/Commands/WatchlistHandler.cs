@@ -4,6 +4,7 @@
 using Stratos.Core.Access;
 using Stratos.Core.Items;
 using Stratos.Core.Results;
+using Stratos.Sdk;
 
 namespace Stratos.Core.Watchlist.Commands;
 
@@ -69,5 +70,6 @@ public sealed class WatchlistHandler(IContentAccessPolicy access, IMediaItemRepo
 
     private async Task<bool> ExistsAsync(Guid profileId, Guid itemId, CancellationToken cancellationToken) =>
         await access.CanSeeItemAsync(profileId, itemId, cancellationToken).ConfigureAwait(false)
-        && await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is not null;
+        && await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is { Kind: var kind }
+        && kind != ItemKind.MoviePart;
 }

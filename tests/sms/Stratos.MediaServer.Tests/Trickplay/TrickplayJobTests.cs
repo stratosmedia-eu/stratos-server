@@ -71,13 +71,16 @@ public sealed class TrickplayJobTests : IDisposable
     }
 
     /// <summary>Verifies that a second run for an unchanged file does nothing, and that a changed file (a new modification time) gets new sheets.</summary>
-    [Fact]
-    public async Task RunAsync_UnchangedThenChangedFile_SkipsThenRegenerates()
+    /// <param name="moviePart">Whether the file is a part of a stacked film.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_UnchangedThenChangedFile_SkipsThenRegenerates(bool moviePart)
     {
         // Arrange
         Assert.SkipUnless(TestFfmpeg.IsInstalled, TestFfmpeg.Missing);
         await using var world = await StreamWorld.StartAsync(_folder);
-        var item = await AddFilmAsync(world, world.Clock.GetUtcNow(), seconds: 60);
+        var item = await AddFilmAsync(world, world.Clock.GetUtcNow(), seconds: 60, moviePart: moviePart);
         await using var scope = world.Services.CreateAsyncScope();
         var handler = HandlerOf(scope);
         (await handler.RunAsync(ContextOf(item), Cancel)).Succeeded.Should().BeTrue();
@@ -92,7 +95,7 @@ public sealed class TrickplayJobTests : IDisposable
         var untouched = File.GetLastWriteTimeUtc(sheet);
         var items = scope.ServiceProvider.GetRequiredService<IMediaItemRepository>();
         await items.DeleteAsync(item, Cancel);
-        await AddItemAsync(world, item, world.Clock.GetUtcNow().AddMinutes(5), 60_000);
+        await AddItemAsync(world, item, world.Clock.GetUtcNow().AddMinutes(5), 60_000, moviePart);
         var changed = await handler.RunAsync(ContextOf(item), Cancel);
         var second = await TrickplayJobHandler.ReadManifestAsync(directory, Cancel);
 
@@ -133,18 +136,19 @@ public sealed class TrickplayJobTests : IDisposable
     private static string DirectoryOf(StreamWorld world, Guid item) =>
         Path.Combine(world.Services.GetRequiredService<IOptions<StratosOptions>>().Value.CacheDir, "trickplay", item.ToString("N"));
 
-    private async Task<Guid> AddFilmAsync(StreamWorld world, DateTimeOffset modified, long seconds = DurationMs / 1000)
+    private async Task<Guid> AddFilmAsync(StreamWorld world, DateTimeOffset modified, long seconds = DurationMs / 1000, bool moviePart = false)
     {
         var path = Path.Combine(_folder, "Gamma (2003)", "Gamma (2003).mkv");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await TestFfmpeg.MakeFilmAsync(path, seconds * 1000, Cancel, framesPerSecond: 1);
-        return await AddItemAsync(world, Guid.CreateVersion7(), modified, seconds * 1000);
+        return await AddItemAsync(world, Guid.CreateVersion7(), modified, seconds * 1000, moviePart);
     }
 
-    private static async Task<Guid> AddItemAsync(StreamWorld world, Guid id, DateTimeOffset modified, long durationMs)
+    private static async Task<Guid> AddItemAsync(StreamWorld world, Guid id, DateTimeOffset modified, long durationMs, bool moviePart)
     {
         var item = MediaItem.Create(
-            id, world.LocalLibrary.Id, ItemKind.Movie, "Gamma", modified,
+            id, world.LocalLibrary.Id, moviePart ? ItemKind.MoviePart : ItemKind.Movie, "Gamma", modified,
+            parentId: moviePart ? world.LocalFilm.Id : null,
             rootId: world.LocalLibrary.Roots[0].Id, path: "Gamma (2003)/Gamma (2003).mkv", durationMs: durationMs).Value;
         var items = world.Services.GetRequiredService<IMediaItemRepository>();
         (await items.AddAsync(item, Cancel)).IsSuccess.Should().BeTrue();

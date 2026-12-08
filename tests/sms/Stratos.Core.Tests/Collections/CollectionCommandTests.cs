@@ -7,6 +7,8 @@ using Stratos.Core.Collections;
 using Stratos.Core.Collections.Commands;
 using Stratos.Core.Collections.Queries;
 using Stratos.Core.Ids;
+using Stratos.Core.Items;
+using Stratos.Sdk;
 using Stratos.Sdk.Collections;
 
 namespace Stratos.Core.Tests.Collections;
@@ -16,6 +18,7 @@ public sealed class CollectionCommandTests
 {
     private static readonly DateTimeOffset _now = new(2026, 10, 17, 9, 0, 0, TimeSpan.Zero);
     private readonly ICollectionRepository _collections = Substitute.For<ICollectionRepository>();
+    private readonly IMediaItemRepository _items = Substitute.For<IMediaItemRepository>();
     private readonly ICollectionQueries _queries = Substitute.For<ICollectionQueries>();
     private readonly IContentAccessPolicy _policy = Substitute.For<IContentAccessPolicy>();
     private readonly FixedTimeProvider _time = new(_now);
@@ -27,7 +30,7 @@ public sealed class CollectionCommandTests
     public async Task Create_ServerCollection_OnlyForServerAdmins()
     {
         // Arrange
-        var handler = new CreateCollectionHandler(_collections, _policy, new UuidV7Generator(_time), _time);
+        var handler = new CreateCollectionHandler(_collections, _policy, new UuidV7Generator(_time), _time, _items);
         var profile = Guid.CreateVersion7();
 
         // Act
@@ -47,7 +50,7 @@ public sealed class CollectionCommandTests
     public async Task Create_HiddenTitle_IsNotFound()
     {
         // Arrange
-        var handler = new CreateCollectionHandler(_collections, _policy, new UuidV7Generator(_time), _time);
+        var handler = new CreateCollectionHandler(_collections, _policy, new UuidV7Generator(_time), _time, _items);
         var hidden = Guid.CreateVersion7();
 
         // Act
@@ -125,11 +128,12 @@ public sealed class CollectionCommandTests
         var collection = Stored(owner);
         var film = Guid.CreateVersion7();
         _policy.CanSeeItemAsync(owner, film, Arg.Any<CancellationToken>()).Returns(true);
+        _items.GetByIdAsync(film, Cancel).Returns(MediaItem.Create(film, Guid.CreateVersion7(), ItemKind.Movie, "Film", _now).Value);
         _collections.UpdateAsync(collection, Arg.Any<CancellationToken>()).Returns(true);
         var editor = new CollectionEditor(owner, false);
 
         // Act
-        var added = await new AddCollectionItemsHandler(_collections, _queries, _policy, _time).HandleAsync(collection.Id, new AddCollectionItemsRequest([film]), editor, Cancel);
+        var added = await new AddCollectionItemsHandler(_collections, _queries, _policy, _time, _items).HandleAsync(collection.Id, new AddCollectionItemsRequest([film]), editor, Cancel);
         var afterAdd = added.Value.Items.Select(item => item.ItemId).ToArray();
         var renamed = await new UpdateCollectionHandler(_collections, _queries, _time).HandleAsync(collection.Id, new UpdateCollectionRequest("Renamed", CollectionOrder.Release), editor, Cancel);
         var removed = await new RemoveCollectionItemHandler(_collections, _queries, _time).HandleAsync(collection.Id, film, editor, Cancel);
@@ -140,6 +144,28 @@ public sealed class CollectionCommandTests
         removed.IsSuccess.Should().BeTrue();
         collection.Items.Should().BeEmpty();
         await _collections.Received(3).UpdateAsync(collection, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>Verifies that a playable file of a film cannot become a collection item.</summary>
+    [Fact]
+    public async Task CreateAndAdd_VisiblePart_RejectTheFileId()
+    {
+        var profile = Guid.CreateVersion7();
+        var editor = new CollectionEditor(profile, false);
+        var part = MediaItem.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), ItemKind.MoviePart, "Film", _now,
+            Guid.CreateVersion7(), rootId: Guid.CreateVersion7(), path: "Film-cd2.mkv").Value;
+        _items.GetByIdAsync(part.Id, Cancel).Returns(part);
+        _policy.CanSeeItemAsync(profile, part.Id, Cancel).Returns(true);
+        var collection = Stored(profile);
+
+        var created = await new CreateCollectionHandler(_collections, _policy, new UuidV7Generator(_time), _time, _items)
+            .HandleAsync(new CreateCollectionRequest("Mine", ItemIds: [part.Id]), editor, Cancel);
+        var added = await new AddCollectionItemsHandler(_collections, _queries, _policy, _time, _items)
+            .HandleAsync(collection.Id, new AddCollectionItemsRequest([part.Id]), editor, Cancel);
+
+        created.Error.Should().Be(MediaItemErrors.NotFound(part.Id));
+        added.Error.Should().Be(MediaItemErrors.NotFound(part.Id));
+        collection.Items.Should().BeEmpty();
     }
 
     private Collection Stored(Guid? owner)

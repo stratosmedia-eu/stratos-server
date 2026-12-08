@@ -18,7 +18,7 @@ internal sealed class SubtitleExtractBackfillSource(SubtitleService subtitles) :
     public string JobKind => SubtitleExtractJobHandler.JobKind;
 
     /// <inheritdoc/>
-    public IReadOnlyCollection<ItemKind> ItemKinds { get; } = [ItemKind.Movie, ItemKind.Episode];
+    public IReadOnlyCollection<ItemKind> ItemKinds { get; } = [ItemKind.Movie, ItemKind.MoviePart, ItemKind.Episode];
 
     /// <summary>Always offered, as the trickplay source is: a missing FFmpeg is reported by the job, which only logs.</summary>
     /// <returns><c>true</c>.</returns>

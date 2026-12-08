@@ -59,7 +59,7 @@ public sealed class MovieTimeline
         }
 
         // If a version sorted before cd1 at scan time, the numbered cd1 is stored as a further file.
-        var parts = page.Items[0].IndexNumber == 1 ? page.Items : [film, .. page.Items];
+        var parts = page.Items[0].IndexNumber == 1 ? page.Items : [film with { DurationMs = film.PlaybackDurationMs }, .. page.Items];
         return parts.Count < 2 ? null : new MovieTimeline(film.Id, parts);
     }
 

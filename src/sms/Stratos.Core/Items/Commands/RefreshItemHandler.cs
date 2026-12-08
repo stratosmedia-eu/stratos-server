@@ -3,6 +3,7 @@
 
 using Stratos.Core.Results;
 using Stratos.Core.Scanning;
+using Stratos.Sdk;
 
 namespace Stratos.Core.Items.Commands;
 
@@ -22,7 +23,8 @@ public sealed class RefreshItemHandler(IMediaItemRepository items, IScanStore sc
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is canceled.</exception>
     public async Task<Result<Guid>> HandleAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
-        if (await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is not { } item)
+        if (await items.GetByIdAsync(itemId, cancellationToken).ConfigureAwait(false) is not { } item
+            || item.Kind == ItemKind.MoviePart)
         {
             return MediaItemErrors.NotFound(itemId);
         }
@@ -34,7 +36,10 @@ public sealed class RefreshItemHandler(IMediaItemRepository items, IScanStore sc
             all.Add(id);
             foreach (var child in await items.GetChildrenAsync(id, cancellationToken).ConfigureAwait(false))
             {
-                pending.Enqueue(child.Id);
+                if (child.Kind != ItemKind.MoviePart)
+                {
+                    pending.Enqueue(child.Id);
+                }
             }
         }
 

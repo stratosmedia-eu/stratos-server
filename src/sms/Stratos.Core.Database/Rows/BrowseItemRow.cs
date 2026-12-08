@@ -44,6 +44,9 @@ public sealed class BrowseItemRow
     /// <summary>Gets or sets the duration in milliseconds.</summary>
     public long? DurationMs { get; set; }
 
+    /// <summary>Gets or sets the running time of the item's own file.</summary>
+    public long? FileDurationMs { get; set; }
+
     /// <summary>Gets or sets the number among the siblings.</summary>
     public int? IndexNumber { get; set; }
 
@@ -145,6 +148,7 @@ public sealed class BrowseItemRow
             ParentId = ParentId,
             Year = Year,
             DurationMs = DurationMs,
+            FileDurationMs = FileDurationMs,
             MoviePartCount = MoviePartCount,
             IndexNumber = IndexNumber,
             IndexNumberEnd = IndexNumberEnd,

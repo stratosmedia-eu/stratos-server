@@ -32,7 +32,7 @@ internal sealed class SubtitleExtractEnqueuer(IBackgroundJobQueue queue, Subtitl
 
     private async Task EnqueueAsync(Guid itemId, ItemKind kind, CancellationToken cancellationToken)
     {
-        if ((kind != ItemKind.Movie && kind != ItemKind.Episode) || !await subtitles.HasEmbeddedTextAsync(itemId, cancellationToken).ConfigureAwait(false))
+        if ((kind != ItemKind.Movie && kind != ItemKind.MoviePart && kind != ItemKind.Episode) || !await subtitles.HasEmbeddedTextAsync(itemId, cancellationToken).ConfigureAwait(false))
         {
             return;
         }
